@@ -17,7 +17,7 @@ from .flow_parameters import normalize_flow_parameter_values
 from .step_template_transfer import locked_process_step_template
 
 JsonObject = dict[str, Any]
-DATABASE_SCHEMA_VERSION = "19"
+DATABASE_SCHEMA_VERSION = "20"
 
 
 class DuplicateItemError(ValueError):
@@ -68,8 +68,8 @@ class SQLiteStore:
             ).fetchone() if "schema_metadata" in tables else None
             version = row[0] if row else None
             if version != DATABASE_SCHEMA_VERSION:
-                if version in ("16", "17", "18"):
-                    self._migrate_flow_ownership()
+                if version in ("16", "17", "18", "19"):
+                    self._migrate_catalog_schema()
                 elif version == "14":
                     self._migrate_draft_policy()
                 elif version in {"8", "9", "10", "11", "12", "13"}:
@@ -101,12 +101,16 @@ class SQLiteStore:
         )
         for statement in statements:
             self._connection.execute(statement)
+        self._create_family_table()
 
     def _install_ownership(self) -> None:
         self.access.create_tables()
         self._connection.execute(
             "UPDATE process_flows SET owner=?, payload=json_set(json_remove(payload, '$.ownerUserId'), "
             "'$.ownerKind','super_managers','$.owner',?)", (SHARED_OWNER["owner"], SHARED_OWNER["owner"]))
+
+    def _create_family_table(self) -> None:
+        self._connection.execute("CREATE TABLE IF NOT EXISTS flow_families (name TEXT PRIMARY KEY NOT NULL)")
 
     def _set_schema_version(self) -> None:
         self._connection.execute(
@@ -125,7 +129,7 @@ class SQLiteStore:
             backup.close()
         self.migration_backup_path = path
 
-    def _migrate_flow_ownership(self) -> None:
+    def _migrate_catalog_schema(self) -> None:
         self._backup_for_upgrade()
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
@@ -136,8 +140,9 @@ class SQLiteStore:
                 return
             if version == "18":
                 self.access.create_tables()
-            else:
+            elif version in ("16", "17"):
                 self._install_ownership()
+            self._create_family_table()
             self._set_schema_version()
 
     def _migrate(self, version: int, tables: set[str]) -> None:
@@ -181,6 +186,7 @@ class SQLiteStore:
                 " WHERE json_type(payload, '$.target') = 'null'"
             )
             self._install_ownership()
+            self._create_family_table()
             self._set_schema_version()
 
     def reset(self) -> None:
@@ -353,6 +359,22 @@ class SQLiteStore:
                         )
             self._delete_in_transaction("geometries", id_)
 
+    def list_flow_families(self) -> list[str]:
+        return [row["name"] for row in self._connection.execute("SELECT name FROM flow_families ORDER BY name")]
+
+    def add_flow_family(self, name: str, manager_id: str) -> None:
+        with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self.access.require_manager(manager_id)
+            inserted = self._connection.execute("INSERT INTO flow_families VALUES (?) ON CONFLICT(name) DO NOTHING", (name,))
+            if not inserted.rowcount:
+                raise DuplicateItemError("This family already exists.")
+
+    def _validate_family(self, metadata: JsonObject) -> None:
+        family = metadata.get("family")
+        if family is not None and not self._connection.execute("SELECT 1 FROM flow_families WHERE name=?", (family,)).fetchone():
+            raise ValueError("Choose an existing flow family.")
+
     def insert_process_flow(self, payload: JsonObject, *, actor: str | None = None, recipe_data_edits: list[RecipeDataEdit] | None = None) -> JsonObject:
         from .data_fields import validate_document
         try:
@@ -360,6 +382,7 @@ class SQLiteStore:
                 self._connection.execute("BEGIN IMMEDIATE")
                 if actor is not None and payload.get("origin"):
                     self.access.require(payload["origin"]["flowId"], actor)
+                self._validate_family(payload)
                 validate_document(self, payload, recipe_data_edits=recipe_data_edits)
                 payload = self._normalize_flow_parameters(payload)
                 self._insert_values("process_flows", _flow_values(payload))
@@ -408,6 +431,7 @@ class SQLiteStore:
                                     recipe_data_edits: list[RecipeDataEdit] | None = None) -> JsonObject:
         current = self._required_flow(payload["id"], revision)
         from .data_fields import validate_document
+        self._validate_family(payload)
         validate_document(self, payload, current, recipe_data_edits=recipe_data_edits)
         # Provenance is immutable for updates, including direct repository callers.
         payload = {key: value for key, value in payload.items() if key != "origin"}
@@ -434,6 +458,23 @@ class SQLiteStore:
         except sqlite3.IntegrityError as error:
             raise _duplicate_item_error(error) from error
 
+    def update_process_flow_family(self, id_: str, revision: int, family: str | None, *, actor: str) -> JsonObject:
+        with self._connection:
+            self._connection.execute("BEGIN IMMEDIATE")
+            self.access.require(id_, actor, "edit")
+            current = self._required_flow(id_, revision)
+            self._validate_family({"family": family})
+            if current.get("family") == family:
+                return current
+
+            next_revision = revision + 1
+            self._connection.execute(
+                "UPDATE process_flows SET revision=?, payload=json_set(payload, '$.family', ?, '$.revision', ?) "
+                "WHERE id=? AND revision=?",
+                (next_revision, family, next_revision, id_, revision),
+            )
+            return {**current, "family": family, "revision": next_revision}
+
     def delete_process_flow(self, id_: str, revision: int, user_id: str) -> None:
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
@@ -452,6 +493,7 @@ class SQLiteStore:
             if actor is not None and payload.get("origin"):
                 self.access.require(payload["origin"]["flowId"], actor)
             validate_document(self, payload, recipe_data_edits=recipe_data_edits)
+            self._validate_family(payload["state"].get("metadata", {}))
             self._insert_values("process_flow_drafts", _draft_values(payload))
             if actor is not None:
                 self._connection.execute("INSERT INTO draft_owners VALUES (?,?)", (payload["id"], actor))
@@ -490,6 +532,7 @@ class SQLiteStore:
                        "revision": body["revision"] + 1, "updatedAt": utc_now()}
             from .data_fields import validate_document
             validate_document(self, payload, current, recipe_data_edits=recipe_data_edits)
+            self._validate_family(payload["state"].get("metadata", {}))
             values = _draft_values(payload)
             assignments = ", ".join(f"{key}=?" for key in values if key != "id")
             self._connection.execute(f"UPDATE process_flow_drafts SET {assignments} WHERE id=? AND revision=?",
@@ -509,6 +552,7 @@ class SQLiteStore:
                 self._connection.execute("BEGIN IMMEDIATE")
                 current = self._required_draft(id_, revision)
                 from .data_fields import validate_document
+                self._validate_family(resource)
                 validate_document(self, resource, current, recipe_data_edits=recipe_data_edits)
                 resource = self._normalize_flow_parameters(resource)
                 self._insert_values("process_flows", _flow_values(resource))
@@ -517,7 +561,7 @@ class SQLiteStore:
             raise _duplicate_item_error(error) from error
         return resource
 
-    def seed(self, fixtures: dict[str, Iterable[JsonObject]], *, reset: bool = False, manager_id: str | None = None) -> None:
+    def seed(self, fixtures: dict[str, Iterable[Any]], *, reset: bool = False, manager_id: str | None = None) -> None:
         if not reset and not self.is_empty():
             return
         dataset_id = str(uuid.uuid4()) if reset else self.dataset_id
@@ -532,12 +576,15 @@ class SQLiteStore:
                     "UPDATE schema_metadata SET value=? WHERE key='analyticsDatasetId'",
                     (dataset_id,),
                 )
+            self._connection.executemany("INSERT INTO flow_families VALUES (?)",
+                                         [(name,) for name in fixtures.get("flowFamilies", [])])
             for payload in fixtures["processStepTemplates"]:
                 self._insert_process_step_template_in_transaction(payload)
             for payload in fixtures["processFlows"]:
                 from .data_fields import validate_document
                 if payload.get("ownerKind") != "user":
                     payload = {**payload, **SHARED_OWNER}
+                self._validate_family(payload)
                 validate_document(self, payload)
                 self._insert_values("process_flows", _flow_values(self._normalize_flow_parameters(payload)))
             for grant in fixtures.get("flowAccessGrants", []):
@@ -602,7 +649,7 @@ class SQLiteStore:
 
 
 RESOURCE_TABLES = ("process_step_templates", "process_flows", "geometries")
-TABLES = ("process_flow_drafts", *RESOURCE_TABLES)
+TABLES = ("process_flow_drafts", *RESOURCE_TABLES, "flow_families")
 
 
 def _duplicate_item_error(error: sqlite3.IntegrityError) -> DuplicateItemError:

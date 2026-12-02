@@ -4,21 +4,30 @@ import * as React from "react";
 
 import { EngineeringPreviewRenderer } from "./engineering-preview-renderer";
 import { engineeringPreviewAspectRatioLimit } from "./engineering-preview-transform";
+import { SubstrateFootprintFields, SubstrateLayerTable, substrateFootprintParameterIds, updateSubstrateLayout } from "./substrate-parameters";
 import type { GeometryGeneratorDefinition, GeometryGeneratorPreview } from "./geometry-generator-contracts";
 import { fromGeneratorEditorValues, visibleGeneratorParameters } from "./geometry-generator-parameters";
 import type { GeometryGeneratorDefineResult } from "./geometry-generator-types";
 import { ParameterValueEditor } from "@/components/process-flow-parameters/parameter-value-editor";
 import { previewGeneratedGeometry } from "@/lib/process-flow-api";
 
+function usesSubstrateLayerTable(definition: GeometryGeneratorDefinition) {
+  return definition.parameterDefinitions.some(({ editorLayout }) => editorLayout === "substrateLayerTable");
+}
+
 /** Shared by catalog authoring and the transactional flow input editor. */
 export function useGeometryGeneratorPreview(
   definition: GeometryGeneratorDefinition | null,
   editorValues: Record<string, unknown>,
 ) {
-  const parameters = React.useMemo(
-    () => definition ? fromGeneratorEditorValues(definition.parameterDefinitions, editorValues) : {},
-    [definition, editorValues],
-  );
+  const parameters = React.useMemo(() => {
+    if (!definition) return {};
+    const values = fromGeneratorEditorValues(definition.parameterDefinitions, editorValues);
+    // An empty control must be validated as entered, including fields with generator defaults.
+    return usesSubstrateLayerTable(definition)
+      ? Object.fromEntries(Object.entries(values).map(([field, value]) => [field, value ?? null]))
+      : values;
+  }, [definition, editorValues]);
   const [retryCount, setRetryCount] = React.useState(0);
   const sourceKey = definition ? JSON.stringify([definition.id, definition.version]) : null;
   const requestKey = JSON.stringify([sourceKey, parameters, retryCount]);
@@ -80,15 +89,38 @@ export function GeometryGeneratorEditorContent({ definition, values, generator, 
   feedback?: React.ReactNode;
   children?: React.ReactNode;
 }) {
+  const substrate = usesSubstrateLayerTable(definition);
+  const preview = <GeometryGeneratorEngineeringPreview key={`${definition.id}@${definition.version}`}
+    preview={generator.preview} previewing={generator.previewing} stackViews={substrate} />;
+  const result = substrate ? generator.preview : generator.latestPreview;
+  const validation = <GeometryGeneratorValidation preview={result} error={generator.requestError}
+    onRetry={generator.retry} />;
+  const parameters = <GeometryGeneratorParameters definition={definition} values={values} errors={result?.errors}
+    onChange={onChange} />;
+
+  if (substrate) {
+    return (
+      <div className="grid min-w-0 items-start gap-5 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <div className="min-w-0 space-y-5">
+          {feedback}
+          {parameters}
+          {children}
+        </div>
+        <aside aria-label="Substrate preview and validation"
+          className="min-w-0 space-y-4 lg:sticky lg:top-0 lg:max-h-[calc(100dvh-11rem)] lg:overflow-y-auto lg:[scrollbar-gutter:stable]">
+          {preview}
+          {validation}
+        </aside>
+      </div>
+    );
+  }
+
   return (
     <div className="min-w-0 space-y-5">
-      <GeometryGeneratorEngineeringPreview key={`${definition.id}@${definition.version}`}
-        preview={generator.preview} previewing={generator.previewing} />
-      <GeometryGeneratorValidation preview={generator.latestPreview} error={generator.requestError}
-        onRetry={generator.retry} />
+      {preview}
+      {validation}
       {feedback}
-      <GeometryGeneratorParameters definition={definition} values={values} errors={generator.latestPreview?.errors}
-        onChange={onChange} />
+      {parameters}
       {children}
     </div>
   );
@@ -100,16 +132,24 @@ export function GeometryGeneratorParameters({ definition, values, errors, onChan
   errors?: Record<string, string>;
   onChange: (values: Record<string, unknown>) => void;
 }) {
+  const parameters = visibleGeneratorParameters(definition.parameterDefinitions, values);
+  const hasLayerTable = usesSubstrateLayerTable(definition);
   return (
-    <section aria-label="Geometry generator parameters" className="min-w-0">
-      <ParameterValueEditor definitions={visibleGeneratorParameters(definition.parameterDefinitions, values)}
-        groups={definition.parameterGroups} values={values} errors={errors} onChange={onChange} />
+    <section aria-label="Geometry generator parameters" className="min-w-0 space-y-4">
+      {hasLayerTable ? <SubstrateFootprintFields values={values} errors={errors} onChange={onChange} /> : null}
+      <ParameterValueEditor definitions={parameters.filter(({ id, editorLayout }) =>
+        !editorLayout && !(hasLayerTable && substrateFootprintParameterIds.has(id)))}
+        groups={definition.parameterGroups} values={values} errors={errors}
+        inlineErrorMessages={!hasLayerTable}
+        onChange={hasLayerTable ? (next) => onChange(updateSubstrateLayout(next)) : onChange} />
+      {hasLayerTable ? <SubstrateLayerTable values={values} errors={errors} onChange={onChange} /> : null}
     </section>
   );
 }
 
-export function GeometryGeneratorEngineeringPreview({ preview, previewing }: {
+export function GeometryGeneratorEngineeringPreview({ preview, previewing, stackViews = false }: {
   preview: GeometryGeneratorPreview | null; previewing: boolean;
+  stackViews?: boolean;
 }) {
   const [originalAspect, setOriginalAspect] = React.useState(false);
   return preview?.engineeringPreview ? (
@@ -122,7 +162,7 @@ export function GeometryGeneratorEngineeringPreview({ preview, previewing }: {
           Show original aspect ratio
         </label>
       </div>
-      <div className="grid min-w-0 gap-4 lg:grid-cols-2">
+      <div className={stackViews ? "grid min-w-0 gap-4" : "grid min-w-0 gap-4 lg:grid-cols-2"}>
         {preview.engineeringPreview.views.map((view) => (
           <EngineeringPreviewRenderer key={view.id} view={view} unit={preview.engineeringPreview!.unit}
             maxRenderedAspectRatio={engineeringPreviewAspectRatioLimit(view.id, originalAspect)} />

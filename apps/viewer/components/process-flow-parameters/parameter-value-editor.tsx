@@ -35,6 +35,7 @@ export function ParameterValueEditor({
   disabled = false,
   groups = [],
   presentation = "default",
+  inlineErrorMessages = true,
   onChange,
 }: {
   definitions: ParameterDefinition[];
@@ -43,6 +44,7 @@ export function ParameterValueEditor({
   disabled?: boolean;
   groups?: ParameterDefinitionGroup[];
   presentation?: "default" | "compact";
+  inlineErrorMessages?: boolean;
   onChange: (values: Record<string, unknown>) => void;
 }) {
   if (definitions.length === 0) {
@@ -80,7 +82,7 @@ export function ParameterValueEditor({
             {section.label ? <h4 className="text-xs font-semibold text-muted-foreground">{section.label}</h4> : null}
             <div className="space-y-3">
               <ParameterRows definitions={section.definitions} values={values} errors={errors}
-                disabled={disabled} onChange={onChange} compact />
+                disabled={disabled} onChange={onChange} inlineErrorMessages={inlineErrorMessages} compact />
             </div>
           </section>
         ))}
@@ -105,6 +107,7 @@ export function ParameterValueEditor({
                 definitions={group.definitions}
                 values={values}
                 errors={errors}
+                inlineErrorMessages={inlineErrorMessages}
                 disabled={disabled}
                 onChange={onChange}
               />
@@ -117,6 +120,7 @@ export function ParameterValueEditor({
               definitions={ungroupedDefinitions}
               values={values}
               errors={errors}
+              inlineErrorMessages={inlineErrorMessages}
               disabled={disabled}
               onChange={onChange}
             />
@@ -132,6 +136,7 @@ export function ParameterValueEditor({
         definitions={definitions}
         values={values}
         errors={errors}
+        inlineErrorMessages={inlineErrorMessages}
         disabled={disabled}
         onChange={onChange}
       />
@@ -146,6 +151,7 @@ export function ParameterRows({
   disabled = false,
   onChange,
   compact = false,
+  inlineErrorMessages = true,
 }: {
   definitions: ParameterDefinition[];
   values: Record<string, unknown>;
@@ -153,6 +159,7 @@ export function ParameterRows({
   disabled?: boolean;
   onChange: (values: Record<string, unknown>) => void;
   compact?: boolean;
+  inlineErrorMessages?: boolean;
 }) {
   return definitions.map((definition) => (
     <ParameterRow
@@ -161,6 +168,7 @@ export function ParameterRows({
       compact={compact}
       value={values[definition.id]}
       error={errors[definition.id]}
+      inlineErrorMessages={inlineErrorMessages}
       disabled={disabled}
       onChange={(value) => onChange(setParameterValue(values, definition.id, value))}
     />
@@ -174,6 +182,7 @@ function ParameterRow({
   disabled,
   onChange,
   compact = false,
+  inlineErrorMessages = true,
 }: {
   definition: ParameterDefinition;
   value: unknown;
@@ -181,6 +190,7 @@ function ParameterRow({
   disabled: boolean;
   onChange: (value: unknown) => void;
   compact?: boolean;
+  inlineErrorMessages?: boolean;
 }) {
   if (definition.valueType === "fieldGroupArray" && definition.repeatDefinition) {
     return (
@@ -192,7 +202,7 @@ function ParameterRow({
           disabled={disabled}
           onChange={onChange}
         />
-        {error ? (
+        {error && inlineErrorMessages ? (
           <p className="px-4 pb-4 text-xs text-destructive">{error}</p>
         ) : null}
       </div>
@@ -215,7 +225,7 @@ function ParameterRow({
           disabled={disabled}
           onChange={onChange}
         />
-        {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
+        {error && inlineErrorMessages ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
       </div>
     );
   }
@@ -226,10 +236,11 @@ function ParameterRow({
         definition={definition}
         compact={compact}
         value={value}
+        error={inlineErrorMessages ? undefined : error}
         disabled={disabled}
         onChange={onChange}
       />
-      {error ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
+      {error && inlineErrorMessages ? <p className="mt-2 text-xs text-destructive">{error}</p> : null}
     </ValueFieldRow>
   );
 }
@@ -476,12 +487,14 @@ function RepeaterControl({
 function PrimitiveControl({
   definition,
   value,
+  error,
   disabled,
   onChange,
   compact = false,
 }: {
   definition: ParameterDefinition;
   value: unknown;
+  error?: string;
   disabled: boolean;
   onChange: (value: unknown) => void;
   compact?: boolean;
@@ -512,6 +525,8 @@ function PrimitiveControl({
       <select
         className={valueFieldSelectClass}
         aria-label={definition.name}
+        aria-invalid={error ? true : undefined}
+        title={error}
         value={value == null ? "" : String(value)}
         disabled={disabled}
         onChange={(event) =>
@@ -584,6 +599,8 @@ function PrimitiveControl({
         <input
           className={cn(valueFieldInputClass, compact && "min-w-0 rounded-none border-0 font-mono text-right tabular-nums shadow-none focus:ring-0")}
           aria-label={definition.name}
+          aria-invalid={error ? true : undefined}
+          title={error}
           type="number"
           step={isIntegerValueType(definition.valueType) ? 1 : "any"}
           min={definition.validation?.min}
@@ -613,6 +630,8 @@ function PrimitiveControl({
     <input
       className={valueFieldInputClass}
       aria-label={definition.name}
+      aria-invalid={error ? true : undefined}
+      title={error}
       value={typeof value === "string" ? value : ""}
       disabled={disabled}
       onChange={(event) => onChange(event.target.value)}

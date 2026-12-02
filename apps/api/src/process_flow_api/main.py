@@ -58,6 +58,8 @@ from .models import (
     FlowDraftCreate,
     FlowDraftUpdate,
     FlowDraftCommit,
+    FlowFamilyCreate,
+    FlowFamilyUpdate,
 )
 from .preview_sessions import PreviewCapacityError, PreviewSessionManager, content_hash, etag_matches
 from .repository import DuplicateItemError, NotFoundError, ResourceConflictError, SQLiteStore
@@ -183,6 +185,7 @@ def create_app(
             store._connection.execute("BEGIN")
             store.access.require_manager(authenticated_user(request).user_id)
             payload = bootstrap_payload(store)
+            payload["flowFamilies"] = store.list_flow_families()
             for flow in payload["processFlows"]:
                 flow["accessGrants"] = store.access.grants(flow["id"])
         timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
@@ -362,6 +365,16 @@ def create_app(
             "geometryEntityJson": preview["geometryEntityJson"],
         }
 
+    @app.get("/api/flow-families")
+    async def flow_families(request: Request) -> list[str]:
+        authenticated_user(request)
+        return get_store(request).list_flow_families()
+
+    @app.post("/api/flow-families", status_code=201)
+    async def add_flow_family(request: Request, body: FlowFamilyCreate):
+        get_store(request).add_flow_family(body.name, authenticated_user(request).user_id)
+        return {"name": body.name}
+
     @app.get("/api/process-flows")
     async def list_process_flows(request: Request):
         store = get_store(request)
@@ -390,6 +403,13 @@ def create_app(
         store.access.require(flow_id, user.user_id, "edit")
         flow = update_flow(store, flow_id, body, get_geometry_generators(request), actor=user.user_id)
         return store.access.present(flow, user.user_id)
+
+    @app.patch("/api/process-flows/{flow_id}/family")
+    async def update_process_flow_family(request: Request, flow_id: str, body: FlowFamilyUpdate):
+        actor = authenticated_user(request).user_id
+        store = get_store(request)
+        flow = store.update_process_flow_family(flow_id, body.revision, body.family, actor=actor)
+        return store.access.present(flow, actor)
 
     @app.delete("/api/process-flows/{flow_id}", status_code=204)
     async def delete_process_flow(request: Request, flow_id: str, revision: int = Query(ge=1)):

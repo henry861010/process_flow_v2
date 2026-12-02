@@ -3,6 +3,7 @@
 import * as React from "react";
 import { ChevronDown, FileClock, Loader2, Save, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { FamilySelect } from "./family-select";
 import { EditorDialog } from "./editor-dialog";
 import { cn } from "@/lib/utils";
 import {
@@ -40,7 +41,7 @@ export function useEditorDrafts({ target, origin, state, enabled, account, saveD
   account?: string; target?: FlowOrigin; origin?: FlowOrigin; state: State; enabled: boolean;
   saveDisabled?: boolean; busy?: boolean; modern?: boolean; onLoad: (draft: FlowDraft) => State;
   recipeDataEdits?: RecipeDataEdit[];
-  onSaved?: (draft: FlowDraft, savedDataEdits: RecipeDataEdit[]) => void;
+  onSaved?: (draft: FlowDraft, savedDataEdits: RecipeDataEdit[], family: string | null | undefined) => void;
 }) {
   const snapshot = React.useMemo(() => editorSnapshot(state), [state]);
   const [baseline, setBaseline] = React.useState(snapshot);
@@ -52,6 +53,7 @@ export function useEditorDrafts({ target, origin, state, enabled, account, saveD
   const [pickerOpen, setPickerOpen] = React.useState(false);
   const [selectedDraftId, setSelectedDraftId] = React.useState<string | null>(null);
   const [user, setUser] = React.useState("");
+  const [draftFamily, setDraftFamily] = React.useState<string | null>();
   const [name, setName] = React.useState("");
   const [search, setSearch] = React.useState("");
   const [userFilter, setUserFilter] = React.useState("");
@@ -143,11 +145,12 @@ export function useEditorDrafts({ target, origin, state, enabled, account, saveD
     return ask("Discard unsaved changes?", `Your changes have not been saved. ${destination}`, "Discard changes");
   }
 
-  async function save(identityOverride?: { user: string; name: string }) {
+  async function save(identityOverride?: { user: string; name: string }, family = stateRef.current.metadata.family) {
     if (!enabled || target || saveDisabled || busy || operationRef.current) return;
     const identityValues = { user: account ?? identityOverride?.user ?? user, name: identityOverride?.name ?? name };
     if (!identityValues.user.trim() || !identityValues.name.trim()) { setError("User and draft name are required."); return; }
     const captured = structuredClone(stateRef.current);
+    captured.metadata.family = family;
     operationRef.current = true; setOperation("save"); setError(null);
     try {
       const body = { schemaVersion: 2 as const, user: identityValues.user.trim(), name: identityValues.name.trim(),
@@ -157,7 +160,7 @@ export function useEditorDrafts({ target, origin, state, enabled, account, saveD
       setBaseline(editorSnapshot(captured)); setLastSavedAt(saved.updatedAt);
       setSaveOpen(false);
       setNotice(`Draft "${saved.name}" saved at ${new Date(saved.updatedAt).toLocaleString()}.`);
-      onSaved?.(saved, recipeDataEdits ?? []);
+      onSaved?.(saved, recipeDataEdits ?? [], family);
     } catch (cause) { setError(errorMessage(cause)); }
     finally {
       operationRef.current = false; setOperation(null);
@@ -222,6 +225,7 @@ export function useEditorDrafts({ target, origin, state, enabled, account, saveD
       : saveTrigger.current;
     setMenuOpen(false); setError(null);
     setUser(active?.user ?? user); setName(active?.name ?? name);
+    setDraftFamily(stateRef.current.metadata.family);
     setSaveOpen(true);
   }
 
@@ -263,10 +267,11 @@ export function useEditorDrafts({ target, origin, state, enabled, account, saveD
 
   const dialogContent = <>
     {saveOpen && !target ? <EditorDialog returnFocus={saveReturnFocus} title={active ? modern ? "Edit draft details" : "Update draft" : "Save draft"} busy={busy} onClose={() => setSaveOpen(false)}>
-      <form className="min-h-0 overflow-y-auto" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+      <form className="min-h-0 overflow-y-auto" onSubmit={(event) => { event.preventDefault(); void save(undefined, draftFamily); }}>
         <div className="space-y-4 p-5">
           <p className="text-sm text-muted-foreground">Preserve your complete editing progress, including geometry bindings, parameters and graph layout.</p>
           <label className="block space-y-1 text-sm">Draft name<input data-autofocus required className={inputClass} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
+          <FamilySelect value={draftFamily} disabled={busy} onChange={setDraftFamily} />
           <label className="block space-y-1 text-sm">User<input required className={inputClass} value={account ?? user} readOnly={Boolean(account)} disabled={busy} onChange={(event) => setUser(event.target.value)} /></label>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         </div>

@@ -26,6 +26,12 @@ const roleColors: Record<string, { fill: string; stroke: string }> = {
   via: { fill: "#e2c59b", stroke: "#8a5a18" },
   bump: { fill: "#d8dce3", stroke: "#475569" },
   body: { fill: "#e8edf3", stroke: "#475569" },
+  "CoW area": { fill: "#bae6fd", stroke: "#0369a1" },
+  "Non-CoW area": { fill: "#e8edf3", stroke: "#475569" },
+  "CoW PTH": { fill: "#7dd3fc", stroke: "#0369a1" },
+  "Non-CoW PTH": { fill: "#e2c59b", stroke: "#8a5a18" },
+  Core: { fill: "#bae3d6", stroke: "#166552" },
+  Prepreg: { fill: "#f1dfab", stroke: "#8a6e29" },
 };
 
 export function EngineeringPreviewRenderer({
@@ -141,7 +147,7 @@ function PreviewEntity({
   const color = colorForRole(entity.role);
   const common = {
     fill: color.fill,
-    fillOpacity: entity.role === "mold" ? 0.55 : 0.82,
+    fillOpacity: entity.role.endsWith("PTH") ? 0.42 : entity.role === "mold" ? 0.55 : 0.82,
     stroke: color.stroke,
     strokeWidth: 1.3,
   };

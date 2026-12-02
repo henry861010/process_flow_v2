@@ -29,7 +29,7 @@ Template Geometry library及兩種flow input選擇器。LSI另在Management提�
 Management和Home的catalog入口共用`/geometry-generator?generatorId=<id>`靜態頁。
 
 Template Geometry library與flow input picker沿用後端registry順序：Wafer carrier、Panel carrier、
-LSI、SoC、DMY die、VRM、Frame；套用flow input constraints後保留相對順序。
+LSI、SoC、DMY die、VRM、Frame、Substrate；套用flow input constraints後保留相對順序。
 
 SoC generator v1由下而上提供Pass2、usg、elk與si四層的厚度及材料參數；VRM generator v1
 提供`thickness`及`material`兩個參數。兩者使用8000 × 10000 um作為預覽基準footprint，
@@ -148,6 +148,30 @@ Generator parameter editor只放dimensions、materials與其他結構參數；ge
 package X/Y與total thickness產生。Name、Vendor、Type 1與Type 2只在使用者按Save後的catalog
 metadata dialog收集，optional欄位trim後為空時不寫入GeometryEntity。
 
+### Substrate
+
+`substrate@1` 在 Process Flow Editor 的 Geometry library 和相容的 flow input 來源選單提供。
+載板 XY 以原點為中心，頂面在 Z=0。組裝時以 Substrate 為 PnP 的 `main_geometry`，
+將 CoW 放到載板頂面，目標區域與填入的 CoW 投影對齊。
+
+`layers` 透過 manifest 的 `editorLayout: substrateLayerTable` 選用層表。輸入
+`(x, n, y)` 後，層表由 Top SR 排到 Bottom SR。上下側可各設定 0 個以上的 D，
+每側 L 比 D 多一層。中間的 n 包含鄰接的兩個 L，SLC-Single 固定為 2，MLC-Single
+支援從 4 開始的偶數，MLC-Dual 固定為 6。Dual 中間區段由上而下為
+`P → UC1 → Core 1 → UC2 → P → LC1 → Core 2 → LC2 → P`。所有列填正厚度，
+L、UC、LC 同時填 0–100% 的 Cu 密度。可調整 Solder Mask、Buildup Dielectric、
+Prepreg 與 Core 材料。
+
+載板尺寸、CoW 尺寸與 CoW 中心偏移各將 X/Y 放在同一列。CoW 尺寸和中心偏移定義內側
+密度區域，剩餘面積使用外側密度。SLC 的 PTH 貫穿 core。
+MLC 的 Stack 貫穿兩側 SR 外表面，Core-only 貫穿最上方 core 頂面至最下方 core 底面。
+預覽顯示 CoW 投影、穿過 CoW 中心的 XZ 剖面、總厚度及 PTH 跨度。Substrate 的預覽與
+驗證訊息在寬視窗顯示於表單右側，窄視窗排在表單後方。欄位錯誤以標記及驗證摘要顯示，
+避免輸入期間移動表單。層數暫時無效時保留最近一次有效的層表。透過 Define 或
+Apply changes 保存目前有效預覽的版本與參數。
+
+### 共用編輯流程
+
 共用層負責modal lifecycle、catalog metadata save UI、兩種action mode與Define result contract：
 
 | Mode | Actions | Persistence |
@@ -163,8 +187,8 @@ input constraints的generators合併，保留registry順序及`flowInputPicker`�
 所選definition的defaults；不提供獨立的Edit current recipe或重設入口。
 
 共用 `geometry-generator-editor` 提供 `GeometryGeneratorEditorContent`，由 catalog page、
-新 input 建立入口及既有 flow input 編輯器直接使用同一份編輯主體。所有尺寸皆依序顯示
-工程預覽、validation、入口專屬回饋與參數表單，預覽 views 在 1024px 起雙欄、窄視窗單欄。
+新 input 建立入口及既有 flow input 編輯器直接使用同一份編輯主體。預設依序顯示工程預覽、
+validation、入口專屬回饋與參數表單，預覽 views 在 1024px 起雙欄、窄視窗單欄。
 呼叫端持有參數與 debounced preview hook 狀態，透過 props 傳入，不因共用內容重複請求。
 Catalog 保存／下載回饋放在參數前，flow 的 Advanced settings 接在參數後；各入口保留
 原 dialog／page、操作按鈕、Define result 及保存契約。
@@ -172,7 +196,7 @@ Preview 只接受對應目前 generator/version/parameters 的結果；過期或
 畫面或重新允許送出。網路失敗顯示 Retry preview，無效參數保留 field errors。
 
 Flow 中既有 input 使用單一 GeometryInputEditorDialog：開啟即讀取保存版本與參數，
-直接使用上述 Generator page 編輯版面，不另設參數／預覽左右欄。來源選擇是同一 dialog 的內容頁，
+直接使用上述各 Generator 的共用編輯版面。來源選擇是同一 dialog 的內容頁，
 查詢保存版本時停用來源選取；取消、關閉、卸載與切換來源後忽略過期回應。失敗留在
 該頁提供 Retry／Change source，不回退新版。參數、來源與 input 設定先暫存，只有
 Apply changes 才寫回 flow；Cancel／Close／Escape／背景點擊放棄。只有 input metadata

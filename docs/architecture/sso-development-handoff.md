@@ -119,11 +119,13 @@ Viewer 使用 `GET /api/auth/me` 取得 `userId`、`displayName`、`preferredUse
 - **Flow owner。** 建立、另存或草稿發布時由後端記錄該次操作人的 `user_id`，Owner 顯示最近驗證的公司帳號。一般編輯保留歸屬。個人 flow 可由本人或 Super Manager 刪除，刪除時也核對 revision；舊 flow 及內建範例由現任 Super Managers 共管。
 - **管理者。** 初次部署設定 `PROCESS_FLOW_INITIAL_SUPER_MANAGER_ID` 為第一位管理者的穩定 `userId`（可先登入從 `/api/auth/me` 取得）。名單為空時才會套用，未設定時正式環境不會自動授權。假 SSO 預設由 `alice` 擔任。管理頁的 Super managers 分頁可依帳號前綴搜尋並授權或撤銷；至少保留一位，撤銷於下一次 API 請求生效。正式環境目前可搜尋已登入且提供公司帳號的人員，正式未登入人員來源仍待內部確認。
 - **升級與還原。** SQLite schema 19 升級前備份。從 18 升級保留現有歸屬，新增授權為空。全庫 ZIP 匯出、重設及還原限 Super Manager。新版 ZIP 內 flow 記錄使用 schemaVersion 5，同時保存歸屬與 accessGrants。舊版 4 保留歸屬，3 匯入為共管，兩者均以空授權名單起始。重設與 ZIP 不變更管理者名單。
-- **逐 flow 權限。** Viewer 可檢視、預覽、觸發 CDB 匯出或另存。Editor 可編輯整個 flow。Owner 管理 Viewer 與 Editor，Super Manager 可管理所有正式 flow。`canManageMembers` 控制首頁卡片 `⋯` 與 Management 的 `Permission Management` 入口。兩個入口共用視窗及成員 API。視窗按 Editor 與 Viewer 分組，從目標角色的 `+` 搜尋並授權，移動另一組成員時先確認，從成員列撤權。Super Manager 可從 Management 代為授權，支援結束後手動撤權。任何副本均屬於建立者，從空成員清單開始。
+- **Flow families。** SQLite schema 20 新增全域 family 清單。登入者可讀取，只有後端核對為現任 Super Manager 的帳號可以從 Management 新增選項。選取 family 沿用逐 flow 編輯權限或草稿歸屬。全庫 ZIP 保存完整清單，舊三檔 ZIP 以空清單還原。
+- **逐 flow 權限。** Viewer 可檢視、預覽、觸發 CDB 匯出或另存。Editor 可編輯整個 flow。Owner 管理 Viewer 與 Editor，Super Manager 可管理所有正式 flow。首頁依 bootstrap 回傳的可見 flows 做搜尋、排序及分頁。`canEdit` 開放首頁 `⋯ → Configuration` 的 Family 設定。後端依已驗證的 `user_id` 檢查編輯權與 revision。Family 分類與授權各自儲存。`canManageMembers` 開放首頁 `Permissions` 分頁與 Management 的 `Permission Management` 入口，兩者共用成員介面與 API。介面按 Editor 與 Viewer 分組，從目標角色的 `+` 搜尋並授權，移動另一組成員時先確認，從成員列撤權。Super Manager 可從 Management 代為授權，支援結束後手動撤權。任何副本均屬於建立者，從空成員清單開始。
 - **授權儲存。** SQLite 的 `flow_access_grants` 以 `(flow_id, subject_type, subject_id)` 為主鍵。現行 API 支援 user，資料表預留 group。開放群組前須確認穩定群組 ID、子部門是否繼承、變動生效時間及個人／群組角色的合併規則。
 - **草稿與衍生資料。** 新草稿以 draft_owners 綁定已驗證的建立者。沒有可信歸屬的舊稿封存。工作看板共享排隊與執行總數，私人草稿工作的詳情僅提交者可見。共用欄位允許可編輯者提案，跨 flow 審查由 Super Manager 負責。
 - **後端授權。** 從 `get_current_user(request)` 取得 `user_id`，依應用內當下的授權檢查列表、直接讀取和各項操作。也要涵蓋間接回傳資料的 bootstrap、預覽、匯出及共用欄位審查。Viewer 依相同規則呈現內容與操作。
 - **外部驗收案例。** 準備兩個合成帳號和一個測試 flow。授權前，帳號可登入但看不到該 flow，直接呼叫其業務 API 也被拒絕。授權其中一人後，只有該帳號可執行獲准操作。撤權後，同一 session 的下一次請求即套用新權限。
+- **唯讀畫布。** Viewer 開啟已授權的 flow 時，畫布仍需保存 React Flow 測得的節點尺寸，才能顯示節點與連線。驗收時從首頁開啟 flow，確認節點與連線可見，畫面標示 `View only` 且更新按鈕停用。縮放與平移只影響目前檢視，操作後應可直接返回首頁。
 - **既有資料。** 升級前的舊草稿只有前端填寫的 `user`。若內部已有需保留的 flow 或草稿，啟用資料歸屬前須由資料負責人確認如何對應正式帳號，以及無法對應時由誰處理。 [現行草稿 API](../../apps/api/src/process_flow_api/main.py)
 
 ## 仍需內部調查

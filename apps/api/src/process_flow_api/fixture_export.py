@@ -34,11 +34,12 @@ def _export_flow(flow: dict[str, Any]) -> dict[str, Any]:
     return item
 
 
-def build_fixture_archive(payload: Mapping[str, Sequence[dict[str, Any]]]) -> bytes:
+def build_fixture_archive(payload: Mapping[str, Sequence[Any]]) -> bytes:
     """Build a fixture-compatible ZIP snapshot from the current database payload."""
 
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("flow-families.json", json.dumps(payload.get("flowFamilies", []), ensure_ascii=False))
         for payload_key, filename in FIXTURE_FILES.items():
             items = payload[payload_key]
             if payload_key == "processFlows":
@@ -52,7 +53,7 @@ def build_fixture_archive(payload: Mapping[str, Sequence[dict[str, Any]]]) -> by
     return buffer.getvalue()
 
 
-def load_fixture_archive(content: bytes) -> dict[str, list[dict[str, Any]]]:
+def load_fixture_archive(content: bytes) -> dict[str, list[Any]]:
     """Validate a fixture ZIP before it is used to replace database contents."""
 
     if len(content) > MAX_ARCHIVE_BYTES:
@@ -63,16 +64,23 @@ def load_fixture_archive(content: bytes) -> dict[str, list[dict[str, Any]]]:
         "processFlows": ProcessFlow,
         "geometries": GeometryEntity,
     }
-    result: dict[str, list[dict[str, Any]]] = {}
+    result: dict[str, list[Any]] = {}
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             entries = archive.infolist()
-            if len(entries) != len(FIXTURE_FILES) or {
-                entry.filename for entry in entries
-            } != set(FIXTURE_FILES.values()):
-                raise ValueError("Fixture ZIP must contain exactly the three exported JSON files")
+            names = {entry.filename for entry in entries}
+            legacy_names = set(FIXTURE_FILES.values())
+            if len(entries) != len(names) or names not in (legacy_names, legacy_names | {"flow-families.json"}):
+                raise ValueError("Fixture ZIP must contain the exported JSON files")
             if sum(entry.file_size for entry in entries) > MAX_UNCOMPRESSED_BYTES:
                 raise ValueError("Fixture ZIP exceeds the 100 MB expanded size limit")
+            if "flow-families.json" in names:
+                families = json.loads(archive.read("flow-families.json").decode("utf-8"))
+                if not isinstance(families, list) or any(
+                    not isinstance(name, str) or not name or name != name.strip().lower() for name in families
+                ) or len(set(families)) != len(families):
+                    raise ValueError("Invalid or duplicate flow family in archive")
+                result["flowFamilies"] = families
             for key, filename in FIXTURE_FILES.items():
                 try:
                     items = json.loads(archive.read(filename).decode("utf-8"))

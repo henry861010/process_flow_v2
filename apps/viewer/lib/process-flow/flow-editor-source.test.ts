@@ -8,6 +8,7 @@ function source() { return structuredClone(flows.find((flow) => flow.id === "flo
 describe("flow branch snapshots", () => {
   it("keeps complete flow-local content and records the immediate source without an update identity", () => {
     const flow = source();
+    flow.family = "sample-a";
     flow.origin = { flowId: "ancestor", revision: 1 };
     flow.definition.flowInputs[0].inputLabel = "Lower DMY";
     const config = Object.values(flow.configuration.stepConfigurations)[0];
@@ -16,12 +17,14 @@ describe("flow branch snapshots", () => {
     const branch = createFlowBranch(flow, [flow]);
     expect(branch).toEqual({
       schemaVersion: 3, name: `${flow.name} (branch)`, version: flow.version,
-      description: flow.description,
+      description: flow.description, family: "sample-a",
       definition: flow.definition, configuration: flow.configuration,
       origin: { flowId: flow.id, revision: flow.revision },
     });
     expect(branch).not.toHaveProperty("id");
     expect(branch).not.toHaveProperty("revision");
+    branch.family = "sample-b";
+    expect(flow.family).toBe("sample-a");
     branch.definition.flowInputs[0].name = "Changed input";
     expect(branch.definition.flowInputs[0].inputLabel).toBe("Lower DMY");
     branch.definition.flowInputs[0].inputLabel = "Upper DMY";

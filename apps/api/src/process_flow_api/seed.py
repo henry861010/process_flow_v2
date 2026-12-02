@@ -13,7 +13,7 @@ FIXTURE_FILES = {
 }
 
 
-def validate_fixtures(result: dict[str, list[JsonObject]]) -> None:
+def validate_fixtures(result: dict[str, list[Any]]) -> None:
     geometry_ids = {geometry["id"] for geometry in result["geometries"]}
     for geometry in result["geometries"]:
         GeometryEntity.model_validate(geometry)
@@ -23,7 +23,10 @@ def validate_fixtures(result: dict[str, list[JsonObject]]) -> None:
         ProcessStepTemplate.model_validate(step)
         validate_process_step_template(step)
     compiler = FlowCompiler(InMemoryGeometryCatalog(result["geometries"]))
+    families = set(result.get("flowFamilies", []))
     for flow in result["processFlows"]:
+        if flow.get("family") is not None and flow["family"] not in families:
+            raise ValueError("Unknown flow family in fixture")
         ProcessFlow.model_validate(flow)
         compiler.validate_authoring(flow["definition"], flow["configuration"], steps)
         for binding in flow["configuration"]["inputBindings"].values():

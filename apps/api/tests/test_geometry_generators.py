@@ -10,6 +10,7 @@ from process_flow_geometry_generators import GeometryGeneratorRegistry, register
 from process_flow_geometry_generators.hbm import HbmGenerator
 from process_flow_kernel import GeometryArtifact
 from process_flow_steps.pnp.adapters import adapt_geometry
+from test_schematic_planning import context, entity, placement
 
 
 class GeometryGeneratorApiTests(unittest.TestCase):
@@ -32,6 +33,7 @@ class GeometryGeneratorApiTests(unittest.TestCase):
             "wafer-carrier": ["templateGeometryLibrary", "flowInputPicker"],
             "panel-carrier": ["templateGeometryLibrary", "flowInputPicker"],
             "frame": ["templateGeometryLibrary", "flowInputPicker"],
+            "substrate": ["templateGeometryLibrary", "flowInputPicker"],
         }
         listed = self.client.get("/api/geometry-generators")
         self.assertEqual(listed.status_code, 200, listed.text)
@@ -127,7 +129,7 @@ class GeometryGeneratorApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         definitions = response.json()
         self.assertEqual([item["id"] for item in definitions], [
-            "hbm", "dram", "wafer-carrier", "panel-carrier", "lsi", "soc", "wafer-dmy", "vrm", "frame",
+            "hbm", "dram", "wafer-carrier", "panel-carrier", "lsi", "soc", "wafer-dmy", "vrm", "frame", "substrate",
         ])
         by_id = {item["id"]: item for item in definitions}
         hbm = by_id["hbm"]
@@ -362,6 +364,71 @@ class GeometryGeneratorApiTests(unittest.TestCase):
         regenerated = self.app.state.geometry_generators.generate("lsi", 1, entity["generation"]["parameters"])
         for field in ("structure", "generation", "dim", "adaptationContract"):
             self.assertEqual(regenerated[field], preview["geometryEntityJson"][field])
+
+    def test_substrate_flow_binding_survives_save_and_supports_cow_placement(self):
+        reset = self.client.post("/api/reset")
+        self.assertEqual(reset.status_code, 200, reset.text)
+        parameters = {
+            "packageX": 200, "packageY": 170, "cowX": 100, "cowY": 100,
+            "cowOffsetX": 15, "cowOffsetY": -10,
+            "topCount": 0, "bottomCount": 0, "coreMaterial": "Core Test",
+            "pthCowDensity": 24, "pthNonCowDensity": 12,
+            "layers": [
+                {"id": "top-sr", "thickness": 10},
+                {"id": "top-l-1", "thickness": 20, "density": 0},
+                {"id": "core-1", "thickness": 30},
+                {"id": "bottom-l-1", "thickness": 15, "density": 50},
+                {"id": "bottom-sr", "thickness": 8},
+            ],
+        }
+        url = "/api/geometry-generators/substrate/preview"
+        response = self.client.post(url, json={"generatorVersion": 1, "parameters": parameters})
+        self.assertEqual(response.status_code, 200, response.text)
+        preview = response.json()
+        self.assertTrue(preview["valid"], preview["errors"])
+        self.assertEqual(preview["computedParameters"]["totalThickness"], 83)
+
+        cow = self.client.post("/api/geometries", json={
+            "name": "CoW Test", "entityType": "die", "category": "die.cow", "dim": "100 x 100 x 10 um",
+            "owner": "test", "structure": entity("cow", "cow")["structure"],
+        })
+        self.assertEqual(cow.status_code, 201, cow.text)
+        target = placement(-35)
+        target["targetRegion"].update(bottomLeftY=-60, topRightX=65, topRightY=40)
+        ctx = context(placements=[target])
+        ctx.definition["flowInputs"][0]["geometryConstraints"] = {"categories": ["substrate"]}
+        binding = {"kind": "generator", "generatorId": "substrate", "generatorVersion": 1,
+                   "parameters": preview["normalizedParameters"]}
+        ctx.configuration["inputBindings"] = {
+            "base": binding, "die": {"kind": "catalog", "geometryId": cow.json()["id"]},
+        }
+        saved = self.client.post("/api/process-flows", json={
+            "name": "Substrate and CoW", "version": "1", "definition": ctx.definition,
+            "configuration": ctx.configuration,
+        })
+        self.assertEqual(saved.status_code, 201, saved.text)
+        flow_url = f"/api/process-flows/{saved.json()['id']}"
+        reopened = self.client.get(flow_url)
+        self.assertEqual(reopened.status_code, 200, reopened.text)
+        reopened_binding = reopened.json()["configuration"]["inputBindings"]["base"]
+        self.assertEqual(reopened_binding, binding)
+        reopened_preview = self.client.post(url, json={
+            "generatorVersion": reopened_binding["generatorVersion"], "parameters": reopened_binding["parameters"],
+        })
+        self.assertEqual(reopened_preview.status_code, 200, reopened_preview.text)
+        self.assertEqual(reopened_preview.json()["geometryHash"], preview["geometryHash"])
+
+        executed = self.client.post(f"{flow_url}/execute")
+        self.assertEqual(executed.status_code, 200, executed.text)
+        root = executed.json()["geometryStructure"]["root"]
+        self.assertEqual(len(root["bodies"]), 5)
+        self.assertEqual(len(root["vias"]), 5)
+        top = root["bodies"][0]["geometry"]
+        child = root["children"][0]
+        self.assertEqual(child["key"], "cow")
+        self.assertEqual(child["bodies"][0]["geometry"]["bottom_left"], [-35, -60, 0])
+        self.assertEqual(child["bodies"][0]["geometry"]["top_right"], [65, 40, 0])
+        self.assertEqual(top["bottom_left"][2] + top["thk"], 0)
 
     def test_all_lsi_generations_preserve_keys_through_catalog_save_and_read(self):
         expected = {

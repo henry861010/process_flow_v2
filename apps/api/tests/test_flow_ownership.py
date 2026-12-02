@@ -277,3 +277,148 @@ def test_directory_pregrant_and_field_proposal_permissions(client):
     assert client.get("/api/data-field-reviews", headers=BOB).status_code == 403
     assert client.delete(grant).status_code == 204
     assert client.post(field_path, headers=BOB, json=proposal).status_code == 404
+
+
+def test_family_catalog_and_flow_selection(client):
+    catalog = "/api/flow-families"
+    assert client.get(catalog, headers={"Authorization": ""}).status_code == 401
+    assert client.get(catalog, headers=BOB).json() == []
+    assert client.post(catalog, json={"name": " Sample-B "}).json() == {"name": "sample-b"}
+    assert client.post(catalog, json={"name": "sample-a"}).status_code == 201
+    assert client.post(catalog, json={"name": " Sample-A "}).status_code == 409
+    assert client.post(catalog, json={"name": "  "}).status_code == 422
+    assert client.get(catalog, headers=BOB).json() == ["sample-a", "sample-b"]
+
+    body = create_body(client.get("/api/process-flows").json()[0], "Family test")
+    created = client.post("/api/process-flows", json={**body, "family": "sample-a"}).json()
+    path = "/api/process-flows/" + created["id"]
+    assert created["family"] == "sample-a"
+    assert client.put(path + "/members/user/" + SECOND_TEST_USER_ID, json={"role": "editor"}).status_code == 204
+    assert client.post(catalog, headers=BOB, json={"name": "custom"}).status_code == 403
+    update = {**body, "revision": 1}
+    assert client.put(path, headers=BOB, json={**update, "family": "custom"}).status_code == 400
+    assert client.put(path, headers=BOB, json=update).json()["family"] == "sample-a"
+    assert client.put(path, headers=BOB, json={**update, "family": "sample-b", "revision": 2}).json()["family"] == "sample-b"
+    cleared = client.put(path, headers=BOB, json={**update, "family": "  ", "revision": 3})
+    assert cleared.status_code == 200 and cleared.json().get("family") is None
+
+
+def test_family_patch_checks_current_access_and_revision_and_changes_only_family(client, monkeypatch):
+    casey_auth = "Bearer synthetic-casey-credential"
+    casey = replace(_IDENTITIES[TEST_AUTHORIZATION], subject="casey-test-subject", preferred_username="casey")
+    monkeypatch.setitem(_IDENTITIES, casey_auth, casey)
+    casey_headers = {"Authorization": casey_auth}
+    casey_id = client.get("/api/auth/me", headers=casey_headers).json()["userId"]
+    assert client.get("/api/auth/me", headers=BOB).status_code == 200
+
+    assert client.post("/api/flow-families", json={"name": "sample-a"}).status_code == 201
+    source = client.get("/api/process-flows").json()[0]
+    body = create_body(source, "Family patch") | {
+        "description": "Keep this description",
+        "origin": {"flowId": source["id"], "revision": source["revision"]},
+    }
+    assert client.put(f"/api/process-flows/{source['id']}/members/user/{SECOND_TEST_USER_ID}",
+                      json={"role": "viewer"}).status_code == 204
+    result = client.post("/api/process-flows", headers=BOB, json=body)
+    assert result.status_code == 201
+    before = result.json()
+    flow_path = "/api/process-flows/" + before["id"]
+    path = flow_path + "/family"
+    members = flow_path + "/members"
+    grant = f"{members}/user/{casey_id}"
+    update = {"family": "sample-a", "revision": 1}
+
+    assert client.patch(path, json=update, headers={"Authorization": ""}).status_code == 401
+    assert client.patch(path, json=update, headers=casey_headers).status_code == 404
+    assert client.put(grant, json={"role": "viewer"}, headers=BOB).status_code == 204
+    assert client.patch(path, json=update, headers=casey_headers).status_code == 403
+    assert client.patch(path, json={"revision": 1}, headers=BOB).status_code == 422
+    assert client.patch(path, json=update | {"family": "unknown"}, headers=BOB).status_code == 400
+    assert client.get(flow_path, headers=BOB).json() == before
+
+    changed = client.patch(path, json=update | {"family": " Sample-A "}, headers=BOB)
+    assert changed.status_code == 200
+    assert changed.json() == before | {"family": "sample-a", "revision": 2}
+    assert client.patch(path, json=update).status_code == 409
+    assert client.put(flow_path, json=body | {"revision": 1}).status_code == 409
+    assert client.patch(path, json=update | {"revision": 2}).json() == changed.json()
+    assert client.get(members).json()["members"][0]["role"] == "viewer"
+
+    assert client.put(grant, json={"role": "editor"}).status_code == 204
+    cleared = client.patch(path, json={"family": None, "revision": 2}, headers=casey_headers)
+    assert cleared.status_code == 200
+    assert cleared.json() == before | {
+        "family": None, "revision": 3, "canDelete": False, "canManageMembers": False,
+    }
+    assert client.get(members).json()["members"][0]["role"] == "editor"
+    assert client.patch(path, json={"family": "sample-a", "revision": 3}).json() == before | {
+        "family": "sample-a", "revision": 4,
+    }
+    assert client.delete(grant).status_code == 204
+    assert client.patch(path, json={"family": None, "revision": 4}, headers=casey_headers).status_code == 404
+
+
+@pytest.mark.parametrize("override,expected", [({}, "sample-a"), ({"family": None}, None)])
+def test_draft_family_updates_and_commit(client, override, expected):
+    client.post("/api/flow-families", json={"name": "sample-a"})
+    flow = create_body(client.get("/api/process-flows").json()[0], "Published draft")
+    metadata = {"name": "Draft", "version": "1", "owner": "alice", "description": ""}
+    state = {"metadata": metadata, "configuration": flow["configuration"], "nodes": [], "edges": [],
+             "viewport": {"x": 0, "y": 0, "zoom": 1}}
+    body = {"name": "Draft", "user": "alice", "state": state}
+    route = "/api/process-flow-drafts"
+    metadata["family"] = "unknown"
+    assert client.post(route, json=body).status_code == 400
+    metadata["family"] = "sample-a"
+    draft = client.post(route, json=body).json()
+    path = route + "/" + draft["id"]
+    del metadata["family"]
+    assert client.put(path, json={**body, "revision": 1}).json()["state"]["metadata"]["family"] == "sample-a"
+    metadata["family"] = None
+    cleared = client.put(path, json={**body, "revision": 2})
+    assert cleared.status_code == 200 and cleared.json()["state"]["metadata"].get("family") is None
+    metadata["family"] = "sample-a"
+    assert client.put(path, json={**body, "revision": 3}).status_code == 200
+    commit = {"revision": 4, "flow": {**flow, "family": "unknown"}}
+    assert client.post(path + "/commit", json=commit).status_code == 400
+    assert client.get(path).json()["state"]["metadata"]["family"] == "sample-a"
+    published = client.post(path + "/commit", json={**commit, "flow": {**flow, **override}})
+    assert published.status_code == 200 and published.json().get("family") == expected
+
+
+def test_family_archives_restore_used_unused_and_legacy(client):
+    catalog = "/api/flow-families"
+    headers = {"Content-Type": "application/zip"}
+    legacy = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(client.get("/api/fixture-export").content)) as source, zipfile.ZipFile(legacy, "w") as target:
+        for name in source.namelist():
+            if name != "flow-families.json":
+                target.writestr(name, source.read(name))
+    for name in ["sample-a", "sample-b"]:
+        client.post(catalog, json={"name": name})
+    body = create_body(client.get("/api/process-flows").json()[0], "Archive family")
+    flow = client.post("/api/process-flows", json={**body, "family": "sample-b"}).json()
+    archive = client.get("/api/fixture-export").content
+    assert client.post("/api/reset-from-zip", headers=headers, content=legacy.getvalue()).status_code == 200
+    assert client.get(catalog).json() == []
+    assert client.post("/api/reset-from-zip", headers=headers, content=archive).status_code == 200
+    assert client.get("/api/process-flows/" + flow["id"]).json()["family"] == "sample-b"
+    assert client.get(catalog).json() == ["sample-a", "sample-b"]
+
+
+def test_v19_family_migration_preserves_flows(tmp_path):
+    path = tmp_path / "v19.sqlite3"
+    store = SQLiteStore(path)
+    store.seed(load_seed_fixtures())
+    before = store.list_process_flows()
+    store.close()
+    with sqlite3.connect(path) as conn:
+        conn.execute("UPDATE schema_metadata SET value='19' WHERE key='databaseSchemaVersion'")
+        conn.execute("DROP TABLE flow_families")
+    store = SQLiteStore(path)
+    try:
+        assert store.list_flow_families() == []
+        assert store.list_process_flows() == before
+        assert store.migration_backup_path.is_file()
+    finally:
+        store.close()

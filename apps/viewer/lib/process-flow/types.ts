@@ -179,7 +179,7 @@ export type FlowDefinition = {
 export type FlowOrigin = { flowId: string; revision: number };
 export type FlowContent = { definition: FlowDefinition; configuration: FlowConfiguration };
 export type ProcessFlow = FlowContent & {
-  schemaVersion: 3; id: string; name: string; version: string; owner: string;
+  schemaVersion: 3; id: string; name: string; version: string; owner: string; family?: string | null;
   canDelete?: boolean; canEdit?: boolean; canManageMembers?: boolean; ownerKind?: "user" | "super_managers"; ownerUserId?: string;
   description: string; revision: number; origin?: FlowOrigin;
 };
@@ -290,7 +290,7 @@ export type TemplateLayout = {
   flowInputPositions: Map<string, LayoutPosition>;
 };
 
-export type EditorMetadata = { name: string; version: string; owner: string; description: string };
+export type EditorMetadata = { family?: string | null; name: string; version: string; owner: string; description: string };
 export type FlowDraftNode =
   | { id: string; kind: "flowInput"; position: { x: number; y: number }; definition: FlowInputDefinition }
   | { id: string; kind: "processStep"; position: { x: number; y: number }; stepRef: StepRef };

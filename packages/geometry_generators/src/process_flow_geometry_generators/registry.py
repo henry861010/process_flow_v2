@@ -112,7 +112,7 @@ class GeometryGeneratorRegistry:
             "errors": {},
             "normalizedParameters": evaluation.normalized_parameters,
             "computedParameters": evaluation.computed_parameters,
-            "engineeringPreview": build_engineering_preview(
+            "engineeringPreview": evaluation.engineering_preview or build_engineering_preview(
                 evaluation.geometry_structure
             ),
             "geometryHash": geometry_hash,

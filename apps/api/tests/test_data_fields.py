@@ -193,8 +193,8 @@ def test_schema_16_upgrade_backup_and_no_payload_rewrite(tmp_path):
     db._connection.execute("UPDATE schema_metadata SET value='16' WHERE key='databaseSchemaVersion'")
     db._connection.commit(); db.close()
     db = SQLiteStore(path)
-    assert db._connection.execute("SELECT value FROM schema_metadata WHERE key='databaseSchemaVersion'").fetchone()[0] == '19'
-    assert list(tmp_path.glob('*.pre-v19-*.bak'))
+    assert db._connection.execute("SELECT value FROM schema_metadata WHERE key='databaseSchemaVersion'").fetchone()[0] == '20'
+    assert list(tmp_path.glob('*.pre-v20-*.bak'))
     with sqlite3.connect(db.migration_backup_path) as backup:
         assert backup.execute("SELECT value FROM schema_metadata WHERE key='databaseSchemaVersion'").fetchone()[0] == '16'
     db.close()

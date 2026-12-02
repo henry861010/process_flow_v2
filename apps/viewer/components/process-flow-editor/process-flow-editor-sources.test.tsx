@@ -15,6 +15,7 @@ import type { GeometryGeneratorPreview } from "@/components/geometry-generator/g
 import { ProcessFlowGraph } from "@/components/process-flow-graph/process-flow-graph";
 import { EditorShellHeader, EditorStatusBar } from "@/components/process-flow-save/editor-shell-header";
 import { FlowSourceDialog } from "@/components/process-flow-save/flow-source-dialog";
+import { FamilySelect } from "@/components/process-flow-save/family-select";
 import { SaveInformationDialog } from "@/components/process-flow-save/save-information-dialog";
 import { EditorDialog } from "@/components/process-flow-save/editor-dialog";
 import { GeometryGeneratorDialogLauncher } from "@/components/geometry-generator/geometry-generator-registry";
@@ -38,15 +39,16 @@ vi.mock("react", async (importOriginal) => ({
   useMemo: (factory: () => unknown, deps: unknown[]) => active.memo(factory, deps),
   useCallback: (callback: unknown, deps: unknown[]) => active.memo(() => callback, deps),
 }));
-const { canvas, clearFile } = vi.hoisted(() => ({
+const { canvas, clearFile, push } = vi.hoisted(() => ({
   canvas: { fitView: vi.fn(), getViewport: vi.fn(), setViewport: vi.fn(), screenToFlowPosition: vi.fn() },
   clearFile: vi.fn(),
+  push: vi.fn(),
 }));
 vi.mock("@xyflow/react", async (importOriginal) => ({
   ...await importOriginal<object>(), useReactFlow: () => canvas,
 }));
 vi.mock("@/components/auth/application-session", () => ({ useApplicationUser: () => ({ preferredUsername: "alice" }) }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
 vi.mock("@/components/process-flow-fields/flow-gds-file-context", async (importOriginal) => ({
   ...await importOriginal<object>(), useFlowGdsFile: () => ({ clearFile }),
 }));
@@ -961,26 +963,64 @@ describe("flow editor sources and save targets", () => {
     expect(app.status().progress).toBe("View only");
   });
 
+  it("retains canvas measurements without applying topology changes to a view-only flow", async () => {
+    source.canEdit = false;
+    const app = await editor(`?flowId=${source.id}`);
+    const graph = app.graph();
+    const [node] = graph.nodes;
+    const dimensions = { width: 220, height: 116 };
+
+    graph.onNodesChange?.([
+      { type: "dimensions", id: node.id, dimensions },
+      { type: "position", id: node.id, position: { x: -300, y: -150 } },
+      { type: "remove", id: node.id },
+    ]);
+
+    const updated = app.graph();
+    expect(updated.mode).toBe("view");
+    expect(updated.nodes).toHaveLength(graph.nodes.length);
+    expect(updated.nodes[0]).toMatchObject({ id: node.id, position: node.position, measured: dimensions });
+    expect(updated.edges.map((edge) => edge.id)).toEqual(graph.edges.map((edge) => edge.id));
+  });
+
+  it("returns Home after changing a view-only viewport without asking to discard changes", async () => {
+    source.canEdit = false;
+    const app = await editor(`?flowId=${source.id}`);
+
+    app.graph().onMoveEnd?.(null, { x: 100, y: 80, zoom: 1.2 });
+    expect(app.status().progress).toBe("View only");
+    expect(beforeUnload.size).toBe(0);
+
+    app.header().onHome();
+    await app.flush();
+    expect(push).toHaveBeenCalledExactlyOnceWith("/");
+  });
+
   it("saves a branch draft, resumes it and commits a new flow with the same origin", async () => {
+    source.family = beforeSource.family = "sample-a";
     const app = await editor();
     await app.start();
     const control = app.header().draftControl as Element;
     button(control, " Save Draft").props.onClick();
+    expect(props(app.render(), FamilySelect).value).toBe("sample-a");
+    props(app.render(), FamilySelect).onChange("sample-b");
     for (const [label, value] of [["Draft name", "Branch work"], ["User", "RD"]]) {
       const field = find(app.render(), (element) => element.type === "label" && text(element).startsWith(label));
       find(field, (element) => element.type === "input").props.onChange({ target: { value } });
     }
     find(app.render(), (element) => element.type === "form").props.onSubmit({ preventDefault() {} });
     await app.flush();
+    expect(savedDraft.state.metadata.family).toBe("sample-b");
     expect(savedDraft.origin).toEqual({ flowId: source.id, revision: source.revision });
     expect(savedDraft.state.configuration).toEqual(source.configuration);
     expect(window.location.search).toBe("?draftId=branch-draft");
     const resumed = await editor("?draftId=branch-draft");
     expect(resumed.status()).toMatchObject({ saved: true, progress: savedDraftStatus });
     expect(resumed.header()).toMatchObject({ saveLabel: "Save flow…", onStartFrom: expect.any(Function) });
-    resumed.openSave(); await resumed.save();
+    expect(resumed.openSave().metadata.family).toBe("sample-b");
+    await resumed.save();
     expect(commitFlowDraft).toHaveBeenCalledWith(savedDraft, expect.objectContaining({
-      origin: savedDraft.origin, definition: source.definition, configuration: source.configuration,
+      family: "sample-b", origin: savedDraft.origin, definition: source.definition, configuration: source.configuration,
     }));
     expect(createProcessFlow).not.toHaveBeenCalled();
     expect(updateProcessFlow).not.toHaveBeenCalled();

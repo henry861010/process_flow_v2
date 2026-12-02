@@ -71,6 +71,18 @@ function input(category: string): FlowInputDefinition {
 }
 
 describe("generator UI placements", () => {
+  it("offers Substrate only in the flow library and compatible input picker", () => {
+    const substrate = {
+      ...definition("substrate", "substrate", ["templateGeometryLibrary", "flowInputPicker"]),
+      entityType: "substrate",
+    };
+    expect(generatorsForPlacement([substrate], "home")).toEqual([]);
+    expect(generatorsForPlacement([substrate], "management")).toEqual([]);
+    expect(generatorsForPlacement([substrate], "templateGeometryLibrary")).toEqual([substrate]);
+    expect(generatorsForFlowInputPicker([substrate], input("substrate"), undefined)).toEqual([substrate]);
+    expect(generatorsForFlowInputPicker([substrate], input("die"), undefined)).toEqual([]);
+  });
+
   it("filters Home, Management, and Template geometry library independently", () => {
     expect(generatorsForPlacement(definitions, "home").map((item) => item.id)).toEqual(["hbm", "dram"]);
     expect(generatorsForPlacement(definitions, "management").map((item) => item.id)).toEqual(["lsi"]);

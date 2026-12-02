@@ -11,7 +11,7 @@ it("allows saving incomplete recipes and updates only the current flow", () => {
   const html = renderToStaticMarkup(<SaveInformationDialog {...props} configurationIssues={["Missing recipe"]} />);
   expect(html).toMatch(/<h2[^>]*>Update flow<\/h2>/);
   expect(html).toMatch(/<button[^>]*>Update flow<\/button>/);
-  expect(html).toContain("This flow can be saved"); expect(html).not.toContain("disabled=");
+  expect(html).toContain("This flow can be saved"); expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>Update flow/);
 });
 
 it("keeps the creation title and submit label for a new flow", () => {

@@ -171,6 +171,7 @@ function ProcessFlowEditorInner() {
   const [editingNodeId, setEditingNodeId] = React.useState<string | null>(null);
   const [preview, setPreview] = React.useState<GeometryPreviewContext | null>(null);
   const [savedFlow, setSavedFlow] = React.useState<ProcessFlow | null>(null);
+  const topologyLocked = Boolean(target && savedFlow?.canEdit === false);
   const [busyAction, setBusyAction] = React.useState<FlowSaveMode | null>(null);
   const savingRef = React.useRef(false);
   const [saveDialogMode, setSaveDialogMode] = React.useState<
@@ -233,9 +234,10 @@ function ProcessFlowEditorInner() {
   const recipeDataEdits = pendingRecipeDataEdits.filter(({ stepRefId, recipeId }) =>
     configuration.stepConfigurations[stepRefId]?.recipeCandidates.some((recipe) => recipe.recipeId === recipeId));
   const drafts = useEditorDrafts({
-    state: editorDraftState, account: user?.preferredUsername ?? user?.userId, target, origin, enabled: hydrated, modern: true,
+    state: editorDraftState, account: user?.preferredUsername ?? user?.userId, target, origin, enabled: hydrated && !topologyLocked, modern: true,
     saveDisabled: Boolean(target), busy: busyAction !== null, recipeDataEdits,
-    onSaved(draft, savedDataEdits) {
+    onSaved(draft, savedDataEdits, family) {
+      setMetadata((current) => ({ ...current, family }));
       setPendingRecipeDataEdits((current) => current.filter((edit) => !savedDataEdits.includes(edit)));
       window.history.replaceState(null, "", `/flow-editor?draftId=${encodeURIComponent(draft.id)}`);
     },
@@ -292,7 +294,6 @@ function ProcessFlowEditorInner() {
   const isCreatingFlow = entryParams !== null && !isEditingFlow;
   const editorReady = Boolean(target || isCreatingFlow);
   const saveLabel = isEditingFlow ? "Update flow…" : "Save flow…";
-  const topologyLocked = Boolean(target && savedFlow?.canEdit === false);
   const editingLocked = !editorReady || topologyLocked || busyAction !== null || drafts.saving;
   const generated = useGeneratorBindingGeometries(configuration);
   const resolvedGeometries = [...geometries, ...generated.geometries];
@@ -531,7 +532,7 @@ function ProcessFlowEditorInner() {
     flowGds?.clearFile(); drafts.detach();
     const normalizedConfiguration = normalizeFlowConfiguration(content.definition, stepTemplates, structuredClone(content.configuration));
     drafts.setFlowSourceRecipes(normalizedConfiguration.stepConfigurations, mode === "start-from");
-    setMetadata({ name: content.name, version: content.version, owner: mode === "edit" ? flow.owner : user?.preferredUsername ?? "", description: content.description });
+    setMetadata({ name: content.name, family: content.family, version: content.version, owner: mode === "edit" ? flow.owner : user?.preferredUsername ?? "", description: content.description });
     setConfiguration(normalizedConfiguration); setEditingRecipeIds({});
     setPendingRecipeDataEdits([]);
     setTarget(mode === "edit" ? { flowId: flow.id, revision: flow.revision } : undefined);
@@ -572,8 +573,10 @@ function ProcessFlowEditorInner() {
 
   async function navigateHome() {
     if (savingRef.current || drafts.busy) return;
-    if (!await drafts.confirmReplaceAsync("Return Home?")) return;
-    drafts.markClean();
+    if (!topologyLocked) {
+      if (!await drafts.confirmReplaceAsync("Return Home?")) return;
+      drafts.markClean();
+    }
     router.push("/");
   }
 
@@ -726,9 +729,11 @@ function ProcessFlowEditorInner() {
 
   function handleNodesChange(changes: NodeChange<FlowNode>[]) {
     if (savingRef.current) return;
+    // Controlled React Flow nodes need their measured sizes even in view mode.
     const accepted = topologyLocked
-      ? changes.filter((change) => change.type === "select")
+      ? changes.filter((change) => change.type === "select" || change.type === "dimensions")
       : changes;
+    if (accepted.length === 0) return;
     const removed = new Set(accepted.filter((change) => change.type === "remove").map((change) => change.id));
     if (removed.size) {
       setEditingRecipeIds((current) => {
@@ -920,7 +925,7 @@ function ProcessFlowEditorInner() {
     const captured = structuredClone(editorDraftState);
     captured.configuration = normalizeFlowConfiguration(draftDefinition, stepTemplates, captured.configuration);
     const request = { schemaVersion: 3 as const, name: metadata.name, version: metadata.version,
-      description: metadata.description, definition: draftDefinition,
+      family: metadata.family, description: metadata.description, definition: draftDefinition,
       configuration: captured.configuration, ...(origin ? { origin } : {}),
       ...(recipeDataEdits.length ? { recipeDataEdits } : {}) };
     savingRef.current = true; setBusyAction(saveDialogMode); setSaveDialogError(null); setConflict(false);
@@ -1091,7 +1096,7 @@ function ProcessFlowEditorInner() {
             setSelectedNodeId(node.id);
             setEditingNodeId(node.id);
           }}
-          onMoveEnd={(_, viewport) => { if (!savingRef.current) setDraftViewport(viewport); }}
+          onMoveEnd={(_, viewport) => { if (!topologyLocked && !savingRef.current) setDraftViewport(viewport); }}
           onPaneClick={() => { if (!savingRef.current) setSelectedNodeId(null); }}
           emptyState={
             nodes.length === 0 ? (

@@ -12,6 +12,7 @@ class GeneratorEvaluation:
     normalized_parameters: JsonObject
     computed_parameters: JsonObject
     geometry_structure: JsonObject
+    engineering_preview: JsonObject | None = None
 
 
 class GeometryGenerator(Protocol):

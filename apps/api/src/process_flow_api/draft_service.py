@@ -13,11 +13,18 @@ def create_draft(store: SQLiteStore, body: FlowDraftCreate, actor: str | None = 
 
 
 def update_draft(store: SQLiteStore, id_: str, body: FlowDraftUpdate):
-    return store.update_flow_draft(id_, body.payload(), recipe_data_edits=body.recipeDataEdits)
+    payload = body.payload()
+    if "family" not in body.state.metadata.model_fields_set:
+        current = store._required_draft(id_, body.revision)["state"].get("metadata", {})
+        if "family" in current:
+            payload["state"]["metadata"]["family"] = current["family"]
+    return store.update_flow_draft(id_, payload, recipe_data_edits=body.recipeDataEdits)
 
 
 def commit_draft(store: SQLiteStore, id_: str, body: FlowDraftCommit, generators: GeometryGeneratorRegistry,
                  owner: dict[str, str]):
-    store._required_draft(id_, body.revision)
+    current = store._required_draft(id_, body.revision)["state"].get("metadata", {})
     resource = prepare_flow(store, body.flow, generators)
+    if "family" not in body.flow.model_fields_set and "family" in current:
+        resource["family"] = current["family"]
     return store.commit_flow_draft(id_, body.revision, {**resource, **owner}, recipe_data_edits=body.flow.recipeDataEdits)

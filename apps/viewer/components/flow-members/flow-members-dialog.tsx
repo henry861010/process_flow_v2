@@ -30,6 +30,22 @@ export function FlowMembersDialog({ flow, onClose, returnFocus }: {
   onClose: () => void;
   returnFocus: React.RefObject<HTMLElement>;
 }) {
+  return <FlowMembersContent flowId={flow.id}>
+    {(permissions, busy) => (
+      <EditorDialog title={`Permission Management · ${flow.name}`} description={`Owner: ${flow.owner}`}
+        className="max-w-3xl [&>header]:[overflow-wrap:anywhere]" busy={busy}
+        onClose={onClose} returnFocus={returnFocus}>
+        <div className="min-h-0 overflow-y-auto">{permissions}</div>
+      </EditorDialog>
+    )}
+  </FlowMembersContent>;
+}
+
+export function FlowMembersContent({ flowId, active = true, children }: {
+  flowId: string;
+  active?: boolean;
+  children: (permissions: React.ReactNode, busy: boolean) => React.ReactNode;
+}) {
   const [searchRole, setSearchRole] = React.useState<Role | null>(null);
   const [query, setQuery] = React.useState("");
   const [directory, setDirectory] = React.useState<(Directory & { request: DirectoryRequest })>();
@@ -43,7 +59,7 @@ export function FlowMembersDialog({ flow, onClose, returnFocus }: {
   const searchInput = React.useRef<HTMLInputElement>(null);
   const focusAfterChange = React.useRef<HTMLElement | null>(null);
   const searchId = React.useId();
-  const path = `/api/process-flows/${encodeURIComponent(flow.id)}/members`;
+  const path = `/api/process-flows/${encodeURIComponent(flowId)}/members`;
   const prefix = query.trim();
   const request = React.useMemo<DirectoryRequest>(() => ({
     url: `${path}?prefix=${encodeURIComponent(prefix)}`,
@@ -51,6 +67,7 @@ export function FlowMembersDialog({ flow, onClose, returnFocus }: {
   }), [path, prefix, revision]);
 
   React.useEffect(() => {
+    if (!active) return;
     const controller = new AbortController();
     apiFetch<Directory>(request.url, { signal: controller.signal, cache: "no-store" })
       .then((result) => {
@@ -62,7 +79,7 @@ export function FlowMembersDialog({ flow, onClose, returnFocus }: {
         }
       });
     return () => controller.abort();
-  }, [request]);
+  }, [request, active]);
 
   React.useEffect(() => {
     if (searchRole) searchInput.current?.focus();
@@ -127,11 +144,8 @@ export function FlowMembersDialog({ flow, onClose, returnFocus }: {
 
   const retry = <Button type="button" size="sm" variant="outline" disabled={busy} onClick={refresh}>Retry</Button>;
 
-  return <>
-    <EditorDialog title={`Permission Management · ${flow.name}`} description={`Owner: ${flow.owner}`}
-      className="max-w-3xl [&>header]:[overflow-wrap:anywhere]" busy={busy || move !== null}
-      onClose={onClose} returnFocus={returnFocus}>
-      <div className="min-h-0 space-y-3 overflow-y-auto p-4 text-sm sm:p-5">
+  const permissions = (
+      <div className="space-y-3 p-4 text-sm sm:p-5">
         {!directory && !currentReadError && <p role="status" className="text-muted-foreground">Loading permissions…</p>}
         {currentReadError && (!searchRole || !prefix) && <div className="flex flex-wrap items-center gap-2">
           <p role="alert" className="text-destructive">{currentReadError}</p>{retry}
@@ -206,7 +220,10 @@ export function FlowMembersDialog({ flow, onClose, returnFocus }: {
           })}
         </div>
       </div>
-    </EditorDialog>
+  );
+
+  return <>
+    {children(permissions, busy || move !== null)}
     {move && <EditorDialog title={`Move to ${roleName[move.target]}?`}
       description={`Move ${accountName(move.member)} from ${roleName[move.member.role]} to ${roleName[move.target]}.`}
       className="max-w-md [&>header]:[overflow-wrap:anywhere]" busy={busy} returnFocus={moveTrigger}

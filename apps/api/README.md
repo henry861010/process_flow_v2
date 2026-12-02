@@ -58,7 +58,7 @@ Application shutdown 會 cancel queued exports、terminate running worker proces
 | `GET` | `/api/health` | Process health and anonymous readiness check |
 | `GET` | `/api/dashboard/jobs` | Authenticated, read-only snapshot of active exports across all clients |
 | `GET` | `/api/bootstrap` | Process flows、step templates、geometry catalog bootstrap |
-| `GET` | `/api/fixture-export` | Current steps/flows/geometries three-file fixture ZIP |
+| `GET` | `/api/fixture-export` | Current steps, flows, geometries and flow families in a four-file fixture ZIP |
 | `POST` | `/api/reset` | Super manager only. Replaces fixture data and all flows |
 | `POST` | `/api/reset-from-zip` | Super manager only. Replace database from an exported fixture ZIP (`Content-Type: application/zip`) |
 
@@ -119,7 +119,7 @@ missing token必須重新preview，不可在前端自行重建geometry。
 
 統一 schema 3 ProcessFlow CRUD、execute 和 schema 2 FlowDraft CRUD／atomic commit；完整路由與錯誤契約見 [Process Flow API](../../docs/reference/process-flow-api.md)。更新／刪除要求 revision，409 保留原資料。正式儲存允許缺少 geometry／required recipe 值，但必須拓樸合法且已提供值有效。
 
-舊 template／instance／dual draft／combined create API 已移除。Bootstrap 使用 processFlows，ZIP 僅三檔。SQLite schema 19 migration 先備份，支援已知 8–13 路徑、14 版草稿清理，16、17 版的 flow 歸屬升級，以及 18 版逐 flow 授權升級；拒絕未知版本與實驗 schema 15，不自動 reset。
+舊 template／instance／dual draft／combined create API 已移除。Bootstrap 使用 processFlows，ZIP 另含 flow-families.json，舊三檔 ZIP 可還原。SQLite schema 20 migration 先備份，支援已知 8–13 路徑、14 版草稿清理，16、17 版的 flow 歸屬升級，18 版逐 flow 授權升級，以及 19 版 family 清單升級；拒絕未知版本與實驗 schema 15，不自動 reset。
 
 ### Preview 與 export
 
@@ -240,7 +240,7 @@ CDB 與 log 記錄實際 tolerance 及 XY alignment policy 3；這不保證所�
 
 ## 共用資料欄位
 
-SQLite schema 19。資料欄位與 geometry parameters 分開保存，只有 proposed / formal 兩種狀態。
+SQLite schema 20。資料欄位與 geometry parameters 分開保存，只有 proposed / formal 兩種狀態。
 登入後可透過管理介面核准或移除 proposed 欄位。`actor` 是表單輸入的姓名，已驗證身分由 API 的登入機制提供。
 
 | Method | Path | Purpose |

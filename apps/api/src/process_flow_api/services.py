@@ -202,6 +202,8 @@ def prepare_flow(store: SQLiteStore, body: ProcessFlowCreate, generators: Geomet
     payload.update(id=current["id"] if current else generated_flow_id(),
                    revision=current["revision"] + 1 if current else 1)
     if current is not None:
+        if "family" not in body.model_fields_set and "family" in current:
+            payload["family"] = current["family"]
         payload.pop("origin", None)
         if "origin" in current:
             payload["origin"] = copy.deepcopy(current["origin"])

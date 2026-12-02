@@ -79,7 +79,7 @@ class ProcessFlowApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200, response.text)
         self.assert_seed_payload_counts(response.json())
 
-    def test_fixture_export_contains_current_database_as_three_json_files(self):
+    def test_fixture_export_contains_current_database_with_family_catalog(self):
         bootstrap = self.client.get("/api/bootstrap").json()
 
         response = self.client.get("/api/fixture-export")
@@ -93,6 +93,7 @@ class ProcessFlowApiTests(unittest.TestCase):
         )
 
         expected_payloads = {
+            "flow-families.json": [],
             "process-step-templates.json": bootstrap["processStepTemplates"],
             "process-flows.json": [{**{k: v for k, v in flow.items() if k not in ("canManageMembers","canEdit","canDelete")}, "schemaVersion": 5, "accessGrants": []}
                                    for flow in bootstrap["processFlows"]],

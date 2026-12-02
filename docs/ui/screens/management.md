@@ -17,7 +17,7 @@ Route: `/management`。管理 Process steps、Flows、Geometries、Flow drafts�
 
 Flow rows 顯示 metadata 與 revision，提供 Edit、Delete。Edit 前往統一 Flow Editor，僅能更新同一 flow；Delete 帶目前 revision，409／404 刷新資料並提示，不自動重試刪除。既有 Origin 歷史資訊不阻擋來源刪除。
 
-有 `canManageMembers` 的 flow 列提供 `Permission Management`，與首頁卡片共用權限視窗及授權資料。視窗顯示 flow 名稱、Owner 與 Editor／Viewer 清單。桌面並排顯示清單，窄螢幕上下排列。
+有 `canManageMembers` 的 flow 列提供 `Permission Management`，與首頁 `Configuration` 的 `Permissions` 分頁共用成員介面及授權資料。視窗顯示 flow 名稱、Owner 與 Editor／Viewer 清單。桌面並排顯示清單，窄螢幕上下排列。
 
 從目標角色的 `+` 依公司帳號前綴搜尋。未授權者可直接新增，另一組的成員需確認角色變更。成員列的 `Remove access` 可撤銷權限。Super Manager 可在此替其他 Owner 的 flow 授權，並於支援完成後手動撤權。
 
@@ -25,9 +25,13 @@ Draft rows 跨所有 flows，顯示 user、name、revision、updated time，可 
 
 ProcessStepTemplate 既有 Edit、啟停、defaults、program、ports 順序與 JSON transfer 保留；停用 step 只禁止新增引用。Geometry 刪除保護正式 flow 與草稿的 catalog bindings。
 
-Fixture menu 沿用 Export fixture、Reset from ZIP、Reset 和確認／busy／錯誤行為。ZIP 改為三檔 steps／flows／geometries；舊格式拒絕。
+Fixture menu 沿用 Export fixture、Reset from ZIP、Reset 和確認／busy／錯誤行為。新版 ZIP 保存 steps、flows、geometries 與完整 family 清單，亦可還原先前的三檔 ZIP。
 
 驗收：數量／空列表／錯誤、flow Edit/Delete、revision 409、draft Resume/Delete、geometry 引用保護、step 編輯與新 ZIP round trip。鍵盤與錯誤提示使用原管理介面樣式。
+
+## Flow families
+
+Super Manager 在此分頁檢視全部 Family，於 Family name 輸入名稱後按 Add family。系統去除首尾空白並轉成小寫，空白或重複名稱會顯示提示。新選項可在下次開啟首頁 `Configuration`、flow 或草稿儲存視窗時選取。
 
 ## Field review
 

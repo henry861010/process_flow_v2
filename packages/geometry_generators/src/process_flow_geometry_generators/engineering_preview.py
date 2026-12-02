@@ -7,12 +7,15 @@ from typing import Any
 JsonObject = dict[str, Any]
 
 
-def build_engineering_preview(structure: JsonObject) -> JsonObject:
+def build_engineering_preview(
+    structure: JsonObject, *, box_section_y: float | None = None
+) -> JsonObject:
     unit = str(structure.get("unitSystem") or "um")
     features = list(_walk_features(structure.get("root"), "root"))
     top_entities = [_top_entity(feature, index) for index, feature in enumerate(features)]
     section_entities = [
         _section_entity(feature, index) for index, feature in enumerate(features)
+        if box_section_y is None or _box_intersects_section(feature["geometry"], box_section_y)
     ]
     top_entities = [entity for entity in top_entities if entity is not None]
     section_entities = [entity for entity in section_entities if entity is not None]
@@ -116,6 +119,13 @@ def build_engineering_preview(structure: JsonObject) -> JsonObject:
             },
         ],
     }
+
+
+def _box_intersects_section(geometry: JsonObject, section_y: float) -> bool:
+    return (
+        geometry["type"] == "BoxGeometry"
+        and geometry["bottom_left"][1] <= section_y <= geometry["top_right"][1]
+    )
 
 
 def _representative_core_feature(features: list[JsonObject]) -> JsonObject | None:

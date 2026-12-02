@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_serializer, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, StringConstraints, ValidationError, field_validator, model_serializer, model_validator
 from process_flow_geometry_generators import GeometryGeneratorDefinition
 
 
@@ -351,7 +351,21 @@ class FlowContent(StrictModel):
         return self
 
 
+FamilyName = Annotated[str, AfterValidator(str.strip), AfterValidator(str.lower)]
+OptionalFamily = Annotated[FamilyName | None, AfterValidator(lambda name: name or None)]
+
+
+class FlowFamilyCreate(StrictModel):
+    name: Annotated[FamilyName, Field(min_length=1)]
+
+
+class FlowFamilyUpdate(StrictModel):
+    revision: int = Field(ge=1)
+    family: OptionalFamily
+
+
 class ProcessFlowCreate(FlowContent):
+    family: OptionalFamily = None
     schemaVersion: Literal[3] = 3
     name: NonBlankString
     version: NonBlankString
@@ -387,6 +401,7 @@ class ProcessFlow(ProcessFlowUpdate):
 
 
 class EditorMetadata(StrictModel):
+    family: OptionalFamily = None
     name: str
     version: str
     owner: str

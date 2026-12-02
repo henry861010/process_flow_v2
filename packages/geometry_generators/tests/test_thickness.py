@@ -49,13 +49,14 @@ class ThicknessTests(unittest.TestCase):
                     parameters["generation"] = generation
                 yield definition, parameters
 
-    def test_all_thickness_manifest_limits_include_zero(self):
+    def test_thickness_manifest_limits(self):
         for definition in self.registry.definitions():
             for parameter in _parameter_definitions(definition["parameterDefinitions"]):
                 if parameter["id"].lower().endswith("thickness"):
                     with self.subTest(generator=definition["id"], field=parameter["id"]):
                         self.assertEqual(parameter["validation"]["min"], 0)
-                        self.assertFalse(parameter["validation"].get("exclusiveMin", False))
+                        self.assertEqual(parameter["validation"].get("exclusiveMin", False),
+                                         definition["id"] == "substrate")
 
     def test_each_thickness_accepts_zero_in_preview_and_generation(self):
         for definition, defaults in self._recipes():
@@ -81,8 +82,10 @@ class ThicknessTests(unittest.TestCase):
                     )
                     self.assertEqual(self.registry.materialize(preview["previewToken"]), preview)
 
-    def test_every_generator_accepts_zero_total_thickness(self):
+    def test_existing_generators_accept_zero_total_thickness(self):
         for definition, parameters in self._recipes():
+            if definition["id"] == "substrate":
+                continue
             with self.subTest(generator=definition["id"], generation=parameters.get("generation")):
                 for path in _thickness_paths(parameters):
                     _set_value(parameters, path, 0)

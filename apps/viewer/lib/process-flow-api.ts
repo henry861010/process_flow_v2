@@ -258,14 +258,20 @@ export async function updateProcessStepTemplate<T>(
   );
 }
 
-export async function getProcessFlow(id: string) {
-  return apiFetch<ProcessFlow>(`/api/process-flows/${encodeURIComponent(id)}`);
+export async function getProcessFlow(id: string, init?: RequestInit) {
+  return apiFetch<ProcessFlow>(`/api/process-flows/${encodeURIComponent(id)}`, init);
 }
 export async function createProcessFlow(flow: ProcessFlowCreate) {
   return apiFetch<ProcessFlow>("/api/process-flows", { method: "POST", body: JSON.stringify(flow) });
 }
 export async function updateProcessFlow(id: string, flow: ProcessFlowUpdate) {
   return apiFetch<ProcessFlow>(`/api/process-flows/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(flow) });
+}
+export async function updateProcessFlowFamily(id: string, revision: number, family: string | null) {
+  return apiFetch<ProcessFlow>(`/api/process-flows/${encodeURIComponent(id)}/family`, {
+    method: "PATCH",
+    body: JSON.stringify({ revision, family }),
+  });
 }
 export async function deleteProcessFlow(flow: Pick<ProcessFlow, "id" | "revision">) {
   return apiFetch<void>(`/api/process-flows/${encodeURIComponent(flow.id)}?revision=${flow.revision}`, { method: "DELETE" });

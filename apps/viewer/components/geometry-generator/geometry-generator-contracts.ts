@@ -6,6 +6,7 @@ import type {
 } from "@/lib/process-flow/types";
 
 export type GeneratorParameterDefinition = ParameterDefinition & {
+  editorLayout?: "substrateLayerTable";
   visibleWhen?: ({ parameterId: string } & (
     | { equals: string | number | boolean; in?: never }
     | { in: Array<string | number | boolean>; equals?: never }

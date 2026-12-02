@@ -103,6 +103,9 @@ class GeometryGeneratorParameterDefinition(ParameterDefinition):
     visibleWhen: GeneratorParameterVisibility | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
+    editorLayout: Literal["substrateLayerTable"] | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 GeometryGeneratorUiPlacement = Literal[

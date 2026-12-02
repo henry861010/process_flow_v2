@@ -1,5 +1,6 @@
 "use client";
 
+import * as React from "react";
 import { Boxes, Layers3 } from "lucide-react";
 
 import { BackendGeometryGeneratorDialog } from "@/components/geometry-generator/backend-geometry-generator-dialog";

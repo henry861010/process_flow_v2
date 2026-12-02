@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 
 import { ProcessStepEditDialog } from "@/components/process-step-edit/process-step-edit-dialog";
+import { FlowFamilies } from "./flow-families";
 import { FlowMembers } from "./flow-members";
 import { FieldReviewPanel } from "@/components/data-fields/field-review-panel";
 import { useApplicationUser } from "@/components/auth/application-session";
@@ -281,11 +282,13 @@ export default function ManagementPage() {
               <TabsTrigger value="geometries">Geometries</TabsTrigger>
               <TabsTrigger value="steps">Process steps</TabsTrigger>
               <TabsTrigger value="drafts">Drafts</TabsTrigger>
+              {user?.isSuperManager && <TabsTrigger value="families">Flow families</TabsTrigger>}
               {user?.isSuperManager && <TabsTrigger value="managers">Super managers</TabsTrigger>}
               {user?.isSuperManager && <TabsTrigger value="field-review">Field review</TabsTrigger>}
             </TabsList>
           </div>
 
+          {user?.isSuperManager && <TabsContent value="families"><FlowFamilies refreshKey={data} disabled={resourceBusy} /></TabsContent>}
           {user?.isSuperManager && <TabsContent value="managers"><SuperManagers currentUserId={user.userId} /></TabsContent>}
           <TabsContent value="field-review">
             <FieldReviewPanel onTemplateUpdated={(template) => setData((current) => ({ ...current,

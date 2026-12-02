@@ -85,8 +85,8 @@ This directly updates v1; old `bsmc*`,
 migration. Full defaults are documented in
 [`geometry-generator.md`](../../docs/ui/components/geometry-generator.md).
 
-All built-in generators accept finite thickness values greater than or equal to
-0, including DRAM buildup layer thicknesses and all three LSI variants. LSI via
+HBM, DRAM, LSI, and the other pre-Substrate generators accept finite thickness
+values greater than or equal to 0. LSI via
 heights must also fit their host layer spans. Their
 manifests use an inclusive minimum of 0. DRAM package thickness must still
 contain its substrate and occupied die stack; a zero package thickness requires
@@ -102,6 +102,15 @@ keys, with one root-direct body centered on XYZ:
 | `wafer-carrier` | `diameter`: 300000, `carrierThickness`: 775, `carrierMaterial`: `Si` | `carrier.wafer` / `carrier` | Cylinder / `rigid@1` |
 | `panel-carrier` | `packageX`: 510000, `packageY`: 515000, `carrierThickness`: 700, `carrierMaterial`: `glass` | `carrier.panel` / `carrier` | Box / `box-rescale@1` |
 | `frame` | `diameter`: 350000, `tapeThickness`: 80, `tapeMaterial`: `tape` | `frame` / `frame` | Cylinder / `rigid@1` |
+
+Substrate (`substrate` v1) is a flow-input generator for SLC-Single, MLC-Single,
+and MLC-Dual. Its recipe stores the stack configuration and one positive
+thickness per layer. Copper rows also store their density. The generated board
+is centered in XY with its top at Z=0. CoW and non-CoW PTH density envelopes use
+the entered rectangular footprint and offset. Stack and Core-only change the
+PTH span through an MLC board. See the
+[Substrate editor](../../docs/ui/components/geometry-generator.md#substrate)
+for the layer and placement rules.
 
 Diameter and X/Y must be finite and positive; thickness must be finite and
 nonnegative, with zero retaining the body. Numeric strings and booleans are

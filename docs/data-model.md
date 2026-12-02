@@ -15,7 +15,7 @@ source_of_truth:
 
 # Process Flow 資料模型
 
-本文件定義 persistence、API、compiler 與 viewer 共用的資料契約。ProcessFlow schema 為 3；FlowDraft schema 為 2；SQLite schema 為 18。這三個版本與使用者填寫的 `version`、防止覆寫的 `revision` 各自獨立。
+本文件定義 persistence、API、compiler 與 viewer 共用的資料契約。ProcessFlow schema 為 3；FlowDraft schema 為 2；SQLite schema 為 20。這三個版本與使用者填寫的 `version`、防止覆寫的 `revision` 各自獨立。
 
 ## 1. 範圍
 
@@ -116,6 +116,7 @@ type ProcessFlow = {
   owner: string;
   ownerKind: "user" | "super_managers";
   ownerUserId?: string;
+  family?: string;
   canDelete?: boolean; // API response only
   canEdit?: boolean;
   canManageMembers?: boolean;
@@ -130,6 +131,8 @@ type ProcessFlow = {
   configuration: FlowConfiguration;
 };
 ```
+
+`family` 為一個全域清單中的名稱，省略表示未分類。草稿使用 `state.metadata.family`。更新時省略保留原選擇，傳入 null 或空白可清除。發布時省略則採用草稿的 family。
 
 `StepRef` 保留 `stepRefId`、`stepLabel`（省略或空白時顯示 step name）、`processStepTemplateId`。不含 `parameterDefaults`。Definition 不保存畫布座標或目前查看的 recipe。
 

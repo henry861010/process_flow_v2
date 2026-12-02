@@ -27,7 +27,7 @@ Start from… 顯示於 Create Flow 與恢復草稿的編輯器，提供 Flows�
 
 Drafts 分頁維持 Resume；切換來源前須確認放棄未儲存內容。切換時只解除原草稿連結，不刪除該草稿；新分支可另存草稿、恢復後正式建立。直接使用 flowId 開啟或衝突後 Reload 仍編輯該 flow。新增 flow 預設從空畫布開始。正式 flow 不保存畫布座標；draft 保存 nodes、edges、viewport 和完整 configuration。舊 draft 的 `editingRecipeIds` 仍可讀取，但不控制 recipe 列表。
 
-未正式建立的 flow 可 Save Draft；草稿儲存後狀態列顯示 Draft saved · Flow not yet created。第一次使用 Save flow… 建立正式 flow 並刪除草稿。正式儲存後網址改為 `flowId`，頁首切換成 Update flow…，新建專用的 Start from… 和 Save Draft 隨即隱藏。直接開啟既有 flow 同樣使用 Update flow… 更新原 ID，視窗標題與確認按鈕都顯示 Update flow。Save Draft 反覆使用同一草稿 ID，網址保存 `draftId`。Name／Version／Description 在保存視窗編輯，Owner 由系統提供。拓樸不完整或已提供值無效時禁止正式保存；此時只有新 flow 可存草稿。Geometry／required recipe 尚未完成只阻擋相應預覽和執行。
+未正式建立的 flow 可 Save Draft；草稿儲存後狀態列顯示 Draft saved · Flow not yet created。第一次使用 Save flow… 建立正式 flow 並刪除草稿。正式儲存後網址改為 `flowId`，頁首切換成 Update flow…，新建專用的 Start from… 和 Save Draft 隨即隱藏。直接開啟既有 flow 同樣使用 Update flow… 更新原 ID，視窗標題與確認按鈕都顯示 Update flow。Save Draft 反覆使用同一草稿 ID，網址保存 `draftId`。Family 選單在正式保存與草稿詳情視窗開啟時載入最新選項，可選 Unclassified 清除。Start from 複製來源的 family。Name／Version／Description 在保存視窗編輯，Owner 由系統提供。拓樸不完整或已提供值無效時禁止正式保存；此時只有新 flow 可存草稿。Geometry／required recipe 尚未完成只阻擋相應預覽和執行。
 
 409 保留全部編輯內容，既有 flow 可取消或確認 Reload 重新載入正式版本。草稿 commit 失敗不刪草稿；舊的既有-flow 草稿在資料庫遷移時刪除，其舊連結顯示 Draft unavailable，不進入空白編輯器。
 
