@@ -17,12 +17,11 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest import mock
 
-from fastapi.testclient import TestClient
 from process_flow_kernel import ProcessStepModuleResolver
 
 import process_flow_api.main as api_main
 from flow_requests import flow_create_payload, fixture_flow, selected_values
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api import services as api_services
 from process_flow_api import preview_sessions as api_preview_sessions
 from process_flow_api.export_job_logging import ExportJobLogError
@@ -33,8 +32,8 @@ from process_flow_api.seed import load_seed_fixtures
 class ProcessFlowApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.app = create_app(db_path=Path(self.tmp.name) / "test.sqlite3")
-        self.client_context = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=Path(self.tmp.name) / "test.sqlite3")
+        self.client_context = AuthenticatedTestClient(self.app)
         self.client = self.client_context.__enter__()
 
     def tearDown(self):
@@ -336,10 +335,10 @@ class ProcessFlowApiTests(unittest.TestCase):
         fixtures["processStepTemplates"] = [
             item for item in fixtures["processStepTemplates"] if item["id"] != "step_tpl_fow"
         ]
-        app = create_app(db_path=Path(self.tmp.name) / "existing.sqlite3")
+        app = create_authenticated_app(db_path=Path(self.tmp.name) / "existing.sqlite3")
         try:
             app.state.store.seed(fixtures)
-            with TestClient(app) as client:
+            with AuthenticatedTestClient(app) as client:
                 before = client.get("/api/bootstrap").json()
                 self.assertEqual(client.get("/api/process-step-templates/step_tpl_fow").status_code, 404)
                 response = client.post("/api/process-step-templates", json=fow)
@@ -414,9 +413,9 @@ class ProcessFlowApiTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp_name:
             db_path = Path(tmp_name) / "existing-empty.sqlite3"
             db_path.touch()
-            app = create_app(db_path=db_path)
+            app = create_authenticated_app(db_path=db_path)
             try:
-                with TestClient(app) as client:
+                with AuthenticatedTestClient(app) as client:
                     response = client.get("/api/bootstrap")
                 self.assertEqual(response.status_code, 200, response.text)
                 self.assert_seed_payload_counts(response.json())
@@ -972,7 +971,7 @@ class ProcessFlowApiTests(unittest.TestCase):
         self.assertEqual(mesh.status_code, 200, mesh.text)
         self.assertEqual(mesh.content, b"glTF-preview-session-test")
         self.assertEqual(mesh.headers["content-type"], "model/gltf-binary")
-        self.assertIn("immutable", mesh.headers["cache-control"])
+        self.assertEqual(mesh.headers["cache-control"], "no-store")
         self.assertTrue(mesh.headers["etag"].startswith('"geometry-'))
 
         not_modified = self.client.get(
@@ -1167,7 +1166,7 @@ class ProcessFlowApiTests(unittest.TestCase):
                 "holes",
             },
         )
-        self.assertIn("immutable", section.headers["cache-control"])
+        self.assertEqual(section.headers["cache-control"], "no-store")
 
         invalid_shape = {
             **payload,
@@ -2097,7 +2096,7 @@ def mesh_control(*, element_size=5, symmetry="full", controls=None):
     }
 
 
-def wait_for_export_job(client: TestClient, job_id: str, client_id: str):
+def wait_for_export_job(client: AuthenticatedTestClient, job_id: str, client_id: str):
     for _ in range(80):
         response = client.get(f"/api/export-jobs/{job_id}?clientId={client_id}")
         if response.status_code != 200:

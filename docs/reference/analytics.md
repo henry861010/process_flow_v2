@@ -15,10 +15,7 @@ source_of_truth:
 
 # Service 使用紀錄
 
-API 將 request 摘要與後端操作事件存入独立的 `analytics.sqlite3`。沒有登入時，
-`request_owner` 固定為 `unknown`；不使用 flow owner、export clientId、IP、Cookie 或
-前端傳入的身分。未來可信任的認證 middleware 可設定
-`scope['state']['authenticated_user_id']`，不需修改 schema，也不回填舊紀錄。
+API 將 request 摘要與後端操作事件存入獨立的 `analytics.sqlite3`。已驗證請求的 `request_owner` 取自認證 middleware 寫入 `scope['state']['authenticated_user_id']` 的應用 `user_id`。匿名請求記為 `unknown`。
 
 ## 設定與保存
 
@@ -96,7 +93,7 @@ Validation 在 endpoint 前失敗時，只保存最小失敗事件，不保留�
 不把兩者相加；輪詢與 mesh/section 下載不算 flow 操作。
 Step/generator 指標是被操作引用的次数，不代表每個 step 實際執行次數。
 目前無法計算使用人數、活躍度或回訪率；未来 user count 排除 unknown。
-沒有前端點擊事件、分析 dashboard 或啟用前的歷史回填。公開的
+沒有前端點擊事件、分析 dashboard 或啟用前的歷史回填。需要登入的
 [Job Dashboard](../ui/screens/dashboard.md) 只讀取記憶體中的 active export jobs，
 不是 analytics 報表；其 `GET /api/dashboard/jobs` requests 分類為 polling。
 

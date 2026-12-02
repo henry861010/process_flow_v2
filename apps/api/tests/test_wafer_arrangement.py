@@ -6,8 +6,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import klayout.db as kdb
-from fastapi.testclient import TestClient
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 
 
 PARAMETERS = {
@@ -35,8 +34,8 @@ def gds_units(path: Path) -> tuple[float, float]:
 
 class WaferArrangementApiTests(unittest.TestCase):
     def setUp(self):
-        self.app = create_app(db_path=":memory:")
-        self.client = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=":memory:")
+        self.client = AuthenticatedTestClient(self.app)
         self.directory = tempfile.TemporaryDirectory()
         self.path = Path(self.directory.name) / "wafer.gds"
 

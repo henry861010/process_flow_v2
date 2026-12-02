@@ -55,21 +55,15 @@ venv/bin/pip install \
 專案。API metadata 要求 `mesher[process-flow]==0.2.1`，local checkout 必須先安裝在同一個
 Python environment。
 
-啟動只供受信任本機使用的 API：
+本機預設使用假 SSO。首次啟動 Viewer 前，先在 `apps/viewer` 執行 `npm ci`。從 repository root 開三個終端機，各執行一行。
 
 ```bash
-venv/bin/uvicorn process_flow_api.main:app --host 127.0.0.1 --port 8000
+bash scripts/run_local_sso.sh mock
+bash scripts/run_local_sso.sh api
+bash scripts/run_local_sso.sh viewer
 ```
 
-另一個 terminal 啟動 viewer：
-
-```bash
-cd apps/viewer
-npm ci
-NEXT_PUBLIC_PROCESS_FLOW_API_BASE_URL=http://localhost:8000 npm run dev -- -p 3001
-```
-
-開啟 `http://localhost:3001`。API OpenAPI UI 位於 `http://127.0.0.1:8000/docs`。
+開啟 `http://localhost:3000`，選 **Sign in** 後可用合成帳號登入。 [本機假 SSO 啟動步驟](docs/architecture/sso-development-handoff.md#在本機跑假-sso)
 
 ## 驗證
 
@@ -90,6 +84,4 @@ Pydantic、graph validator、compiler 與 kernel execution。
 
 ## Security 邊界
 
-目前 API 沒有 authentication 或 authorization；reset endpoint 可清除資料，export endpoint
-可寫入／取代 API host 的 absolute path。請維持 loopback binding，不要直接暴露到
-untrusted network。
+工作台與業務 API 都要求登入。目前登入帳號可以執行重設及匯出，匯出可寫入或取代 API 主機上的檔案。開發用假 SSO 限於 loopback，正式部署須設定公司身分提供者。 [SSO 開發交接](docs/architecture/sso-development-handoff.md)

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { ApplicationSession } from "@/components/auth/application-session";
 import { FileExportJobsProvider } from "@/components/geometry-preview/file-export-jobs-provider";
 import "@xyflow/react/dist/style.css";
 import "./globals.css";
@@ -15,7 +16,9 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body><FileExportJobsProvider>{children}</FileExportJobsProvider></body>
+      <body>
+        <ApplicationSession><FileExportJobsProvider>{children}</FileExportJobsProvider></ApplicationSession>
+      </body>
     </html>
   );
 }

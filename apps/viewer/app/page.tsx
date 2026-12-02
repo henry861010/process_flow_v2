@@ -9,6 +9,7 @@ import {
   CircleDot,
 } from "lucide-react";
 
+import { ApplicationSessionControls } from "@/components/auth/application-session";
 import type { GeometryGeneratorDefinition } from "@/components/geometry-generator/geometry-generator-contracts";
 import {
   catalogGeneratorHref,
@@ -66,12 +67,15 @@ export default function Home() {
               Open a flow to edit its topology and recipe candidates.
             </p>
           </div>
-          <Button asChild size="sm" variant="ghost" className="text-muted-foreground">
-            <Link href="/management">
-              <Settings />
-              Management
-            </Link>
-          </Button>
+          <div className="flex max-w-full flex-wrap items-center gap-2">
+            <ApplicationSessionControls />
+            <Button asChild size="sm" variant="ghost" className="text-muted-foreground">
+              <Link href="/management">
+                <Settings />
+                Management
+              </Link>
+            </Button>
+          </div>
         </header>
 
         <section className="flex-1 py-6" aria-labelledby="flows-heading">

@@ -9,9 +9,8 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
 
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_kernel import normalize_geometry_structure
 from process_flow_schematic import UNDERFILL_FILL
 from process_flow_schematic.geometry import geometry_bounds
@@ -347,7 +346,7 @@ class SchematicUnderfillTests(unittest.TestCase):
     def test_http_preview_serializes_schematic_gap_and_rebuilds_slots_after_cache_eviction(self):
         ctx = _flow()
         with tempfile.TemporaryDirectory() as directory:
-            app = create_app(db_path=Path(directory) / "underfill.sqlite3")
+            app = create_authenticated_app(db_path=Path(directory) / "underfill.sqlite3")
             try:
                 for template in ctx.step_templates:
                     if app.state.store.get_process_step_template(template["id"]) is None:
@@ -358,7 +357,7 @@ class SchematicUnderfillTests(unittest.TestCase):
                         "category": "carrier" if identifier == "base" else "lsi", "dim": "", "structureFormat": "standard",
                     })
                 documents = []
-                with TestClient(app) as client:
+                with AuthenticatedTestClient(app) as client:
                     for step in ("hbm-place", "uf", "uf"):
                         app.state.preview_sessions._layout_plans.clear()
                         response = client.post("/api/preview-sessions", json={

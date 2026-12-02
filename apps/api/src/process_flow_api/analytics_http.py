@@ -282,7 +282,10 @@ def traffic_kind(method: str, route: str) -> str:
         return "polling"
     if route.startswith("/api/preview-sessions/") and method == "GET":
         return "asset"
-    if route in ("/api/health", "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json") or method == "OPTIONS":
+    if route in (
+        "/api/health", "/api/docs", "/api/docs/oauth2-redirect", "/api/redoc", "/api/openapi.json",
+        "/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json",
+    ) or method == "OPTIONS":
         return "system"
     return "operation"
 

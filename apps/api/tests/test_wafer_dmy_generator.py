@@ -3,17 +3,16 @@ from __future__ import annotations
 import copy
 import unittest
 
-from fastapi.testclient import TestClient
 
 from flow_requests import flow_create_payload, fixture_flow
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_kernel import validate_geometry_semantic_keys
 
 
 class WaferDmyGeneratorTests(unittest.TestCase):
     def setUp(self):
-        self.app = create_app(db_path=":memory:")
-        self.client = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=":memory:")
+        self.client = AuthenticatedTestClient(self.app)
 
     def tearDown(self):
         self.client.close()

@@ -8,12 +8,11 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
 
 from process_flow_kernel import normalize_geometry_structure
 from process_flow_schematic.geometry import geometry_bounds
 from process_flow_schematic.scene_layout import SceneLayoutPolicy
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.schematic_planning import plan_flow_schematic, schematic_layout_fingerprint
 from test_schematic_planning import add_step, context, entity, execute_document, inp, out, placement
 
@@ -263,7 +262,7 @@ class SchematicSemanticFlowTests(unittest.TestCase):
     def test_http_targets_rebuild_the_same_layout_after_cache_eviction(self):
         ctx = _tiv_lsi_flow()
         with tempfile.TemporaryDirectory() as directory:
-            app = create_app(db_path=Path(directory) / "semantic.sqlite3")
+            app = create_authenticated_app(db_path=Path(directory) / "semantic.sqlite3")
             try:
                 for template in ctx.step_templates:
                     if app.state.store.get_process_step_template(template["id"]) is None:
@@ -274,7 +273,7 @@ class SchematicSemanticFlowTests(unittest.TestCase):
                         "category": "carrier" if geometry_id == "base" else "lsi", "dim": "", "structureFormat": "standard",
                     })
                 documents = []
-                with TestClient(app) as client:
+                with AuthenticatedTestClient(app) as client:
                     for step in ("tiv", "first", "joint"):
                         app.state.preview_sessions._layout_plans.clear()
                         response = client.post("/api/preview-sessions", json={

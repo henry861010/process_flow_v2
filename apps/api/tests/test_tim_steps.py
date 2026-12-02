@@ -6,9 +6,8 @@ import json
 import unittest
 from dataclasses import replace
 
-from fastapi.testclient import TestClient
 
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.seed import load_seed_fixtures
 from process_flow_kernel import ProcessGeometryState, normalize_geometry_structure
 from test_schematic_planning import TEMPLATES, add_step, context, entity, execute_document, inp, out, placement
@@ -132,10 +131,10 @@ def test_existing_database_merges_tim_templates_without_reseeding(tmp_path):
     legacy["processStepTemplates"] = [step for step in legacy["processStepTemplates"]
                                       if step["id"] not in ("step_tpl_tim1", "step_tpl_tim2")]
     next(step for step in legacy["processStepTemplates"] if step["id"] == "step_tpl_saw")["description"] = "Legacy saw"
-    app = create_app(db_path=tmp_path / "legacy.sqlite3")
+    app = create_authenticated_app(db_path=tmp_path / "legacy.sqlite3")
     app.state.store.seed(legacy)
     try:
-        with TestClient(app) as client:
+        with AuthenticatedTestClient(app) as client:
             before = client.get("/api/bootstrap").json()
             dataset = app.state.store.dataset_id
             payload = [step for step in fixtures["processStepTemplates"]
@@ -172,9 +171,9 @@ def test_tim_bodies_export_as_cad_and_cdb_without_changing_source(tmp_path):
     assert export_cad_bytes(structure, format="glb")[:4] == b"glTF"
     assert structure == before
 
-    app = create_app(db_path=tmp_path / "exports.sqlite3")
+    app = create_authenticated_app(db_path=tmp_path / "exports.sqlite3")
     try:
-        with TestClient(app) as client:
+        with AuthenticatedTestClient(app) as client:
             response = client.post("/api/geometry-preview/export-jobs", json={
                 "clientId": "tim-test", "kind": "cdb", "geometryStructure": structure,
                 "meshControl": {"schemaVersion": "1.0.0", "unitSystem": "um", "mesher": "process_flow_2_5d",

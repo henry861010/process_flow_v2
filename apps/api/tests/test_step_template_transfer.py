@@ -4,17 +4,16 @@ import copy
 from unittest import mock
 
 import pytest
-from fastapi.testclient import TestClient
 
 import process_flow_api.main as api_main
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.seed import load_seed_fixtures
 
 
 @pytest.fixture
 def service(tmp_path):
-    app = create_app(db_path=tmp_path / "transfer.sqlite3")
-    with TestClient(app) as client:
+    app = create_authenticated_app(db_path=tmp_path / "transfer.sqlite3")
+    with AuthenticatedTestClient(app) as client:
         yield client, app.state.store
     app.state.store.close()
 

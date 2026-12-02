@@ -3,10 +3,9 @@ from __future__ import annotations
 import copy
 import unittest
 
-from fastapi.testclient import TestClient
 from flow_requests import flow_create_payload, fixture_flow
 from process_flow_api.geometry_validation import validate_catalog_structure
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.seed import load_seed_fixtures
 
 
@@ -22,8 +21,8 @@ def entity(root=None):
 
 class GeometryCreationTests(unittest.TestCase):
     def setUp(self):
-        self.app = create_app(db_path=":memory:", analytics_db_path=":memory:")
-        self.context = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=":memory:", analytics_db_path=":memory:")
+        self.context = AuthenticatedTestClient(self.app)
         self.client = self.context.__enter__()
 
     def tearDown(self):

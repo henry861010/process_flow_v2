@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "next dev",
     "build": "next build",
-    "start": "python3 -m http.server 3001 -d out",
+    "start": "python3 -m http.server 3000 --bind 127.0.0.1 -d out",
     "lint": "next lint",
     "test": "vitest run"
   },

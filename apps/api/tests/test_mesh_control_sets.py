@@ -6,12 +6,11 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
 from mesher.contracts.process_flow_2_5d import validate_mesh_control as validate_mesher_mesh_control
 from process_flow_mesh_control import validate_mesh_control
 from process_flow_kernel import ProcessGeometryState, normalize_geometry_structure
 
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 
 
 def spatial_structure(*, with_hbm):
@@ -56,8 +55,8 @@ def spatial_structure(*, with_hbm):
 class MeshControlSetApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.app = create_app(db_path=Path(self.tmp.name) / "test.sqlite3")
-        self.client_context = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=Path(self.tmp.name) / "test.sqlite3")
+        self.client_context = AuthenticatedTestClient(self.app)
         self.client = self.client_context.__enter__()
 
     def tearDown(self):

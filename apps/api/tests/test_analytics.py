@@ -11,22 +11,29 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
-from fastapi.testclient import TestClient
 from starlette.requests import ClientDisconnect
 
+from authenticated_api import (
+    AuthenticatedTestClient,
+    SECOND_TEST_AUTHORIZATION,
+    SECOND_TEST_USER_ID,
+    TEST_AUTHORIZATION,
+    TEST_USER_ID,
+    TEST_VIEWER_ORIGIN,
+    create_authenticated_app,
+)
 from flow_requests import flow_create_payload, fixture_flow
 from process_flow_api.analytics import AnalyticsRecorder, consistent_backup, request_context
 from process_flow_api.analytics_cli import main as maintenance
 from process_flow_api.analytics_http import AnalyticsMiddleware
-from process_flow_api.main import create_app
 from process_flow_api.repository import SQLiteStore
 from process_flow_api.seed import load_seed_fixtures
 
 
 @pytest.fixture
 def service(tmp_path):
-    app = create_app(db_path=tmp_path / "business.sqlite3")
-    with TestClient(app, raise_server_exceptions=False) as client:
+    app = create_authenticated_app(db_path=tmp_path / "business.sqlite3")
+    with AuthenticatedTestClient(app, raise_server_exceptions=False) as client:
         yield app, client
     app.state.store.close()
 
@@ -54,24 +61,31 @@ def instance_source(client):
 def test_request_routes_owner_cors_and_privacy(service):
     app, client = service
     response = client.get("/api/bootstrap?secret=do-not-store", headers={
-        "Origin": "http://localhost:3001", "Authorization": "Bearer do-not-store",
+        "Origin": TEST_VIEWER_ORIGIN,
         "Cookie": "secret=do-not-store", "X-Request-Owner": "forged-user",
         "X-Request-Id": "forged-id",
     })
     assert response.status_code == 200
     assert response.headers["X-Request-Id"] != "forged-id"
+    assert response.headers["Access-Control-Allow-Origin"] == TEST_VIEWER_ORIGIN
     assert "X-Request-Id" in response.headers["Access-Control-Expose-Headers"]
     client.get("/secret-do-not-store?secret=do-not-store")
     client.get("/api/process-flows/missing")
     client.get("/api/export-jobs?clientId=secret-do-not-store")
+    rejected = client.get("/api/bootstrap", headers={
+        "Authorization": "Bearer do-not-store", "X-Request-Owner": "forged-user",
+    })
+    assert rejected.status_code == 401
     records = rows(app, "api_requests")
-    assert len(records) == 4
-    assert all(row["request_owner"] == "unknown" for row in records)
+    assert len(records) == 5
+    assert [row["request_owner"] for row in records] == [TEST_USER_ID] * 4 + ["unknown"]
+    assert records[-1]["request_id"] == rejected.headers["X-Request-Id"]
     assert all(row["occurred_at"].endswith("Z") and row["duration_ms"] >= 0 for row in records)
     assert any(row["route"] == "__unmatched__" and row["status_code"] == 404 for row in records)
     assert any(row["route"] == "/api/process-flows/{flow_id}" for row in records)
     assert any(row["traffic_kind"] == "polling" for row in records)
-    assert "do-not-store" not in json.dumps(records)
+    serialized = json.dumps(records)
+    assert "do-not-store" not in serialized and TEST_AUTHORIZATION not in serialized and "forged-user" not in serialized
     assert not rows(app, "usage_events")
 
 
@@ -93,7 +107,7 @@ def test_success_conflict_and_validation_events_do_not_save_body_owner(service):
     properties = json.loads(events[0]["properties_json"])
     assert properties["step_count"] == len(template["definition"]["stepRefs"])
     assert properties["flow_name"] == payload["name"]
-    assert all(event["request_owner"] == "unknown" for event in events)
+    assert all(event["request_owner"] == TEST_USER_ID for event in events)
     serialized = json.dumps(events)
     assert "resource-owner-not-actor" not in serialized
     assert "injected-owner" not in serialized
@@ -107,10 +121,10 @@ def test_500_is_correlated_and_does_not_store_error_message(service):
     @app.get("/analytics-test-error")
     async def broken():
         raise RuntimeError("secret diagnostic do-not-store")
-    response = client.get("/analytics-test-error", headers={"Origin": "http://localhost:3001"})
+    response = client.get("/analytics-test-error", headers={"Origin": TEST_VIEWER_ORIGIN})
     assert response.status_code == 500
     assert response.headers["X-Request-Id"]
-    assert response.headers["Access-Control-Allow-Origin"] == "http://localhost:3001"
+    assert response.headers["Access-Control-Allow-Origin"] == TEST_VIEWER_ORIGIN
     assert response.headers["Access-Control-Expose-Headers"] == "X-Request-Id"
     records = rows(app, "api_requests", "status_code=500")
     assert len(records) == 1
@@ -197,7 +211,7 @@ def test_exports_lifecycle_results_and_polling(service, tmp_path):
     assert events[-1]["outcome"] == "success" and events[-1]["duration_ms"] >= 0
     assert all(event["request_id"] == accepted.headers["X-Request-Id"] for event in events)
     assert all(event["flow_id"] == source["id"] for event in events)
-    assert all(event["request_owner"] == "unknown" for event in events)
+    assert all(event["request_owner"] == TEST_USER_ID for event in events)
     assert json.loads(events[-1]["properties_json"])["output_bytes"] > 0
     serialized = json.dumps(events)
     assert str(tmp_path) not in serialized and "not-an-actor" not in serialized and "do-not-store" not in serialized
@@ -219,29 +233,24 @@ def test_exports_lifecycle_results_and_polling(service, tmp_path):
     assert "private-path" not in json.dumps(terminal)
 
 
-def test_future_authenticated_owner_and_export_original_owner(tmp_path):
-    actor = {"id": "stable-user-123"}
-    app = create_app(db_path=tmp_path / "business.sqlite3")
-    class TrustedAuth:
-        def __init__(self, app):
-            self.app = app
-        async def __call__(self, scope, receive, send):
-            scope.setdefault("state", {})["authenticated_user_id"] = actor["id"]
-            await self.app(scope, receive, send)
-    app.add_middleware(TrustedAuth)
-    with TestClient(app) as client:
+def test_authenticated_owner_and_export_original_owner(tmp_path):
+    app = create_authenticated_app(db_path=tmp_path / "business.sqlite3")
+    with AuthenticatedTestClient(app) as client:
         app.state.file_export_jobs.max_concurrent_jobs = 0
         response = client.post("/api/geometry-preview/export-jobs", json={
             "kind": "json", "clientId": "not-an-actor", "outputPath": str(tmp_path / "owner.json"),
             "geometryEntityJson": {"test": True},
         })
         job_id = response.json()["job"]["jobId"]
-        actor["id"] = "different-polling-user"
-        client.post(f"/api/export-jobs/{job_id}/cancel", json={"clientId": "not-an-actor"})
+        cancelled = client.post(
+            f"/api/export-jobs/{job_id}/cancel", json={"clientId": "not-an-actor"},
+            headers={"Authorization": SECOND_TEST_AUTHORIZATION},
+        )
+        assert cancelled.status_code == 200
         events = rows(app, "usage_events", "event_name='export'")
-        assert all(row["request_owner"] == "stable-user-123" for row in events)
+        assert all(row["request_owner"] == TEST_USER_ID for row in events)
         requests = rows(app, "api_requests")
-        assert [row["request_owner"] for row in requests] == ["stable-user-123", "different-polling-user"]
+        assert [row["request_owner"] for row in requests] == [TEST_USER_ID, SECOND_TEST_USER_ID]
     app.state.store.close()
 
 
@@ -276,8 +285,8 @@ def test_writer_dedup_restart_and_schema_preservation(tmp_path):
 def test_database_unavailable_does_not_block_service(tmp_path):
     blocked = tmp_path / "not-a-directory"
     blocked.write_text("block")
-    app = create_app(db_path=tmp_path / "business.sqlite3", analytics_db_path=blocked / "analytics.sqlite3")
-    with TestClient(app) as client:
+    app = create_authenticated_app(db_path=tmp_path / "business.sqlite3", analytics_db_path=blocked / "analytics.sqlite3")
+    with AuthenticatedTestClient(app) as client:
         assert client.get("/api/health").status_code == 200
         assert client.post("/api/reset").status_code == 200
         assert app.state.analytics.flush()
@@ -398,13 +407,13 @@ def test_daily_backups_are_consistent_retained_and_not_overwritten(tmp_path):
 
 def test_app_restart_preserves_records_dataset_and_unknown_owners(tmp_path):
     db = tmp_path / "business.sqlite3"
-    first = create_app(db_path=db)
-    with TestClient(first) as client:
+    first = create_authenticated_app(db_path=db)
+    with AuthenticatedTestClient(first) as client:
         client.get("/api/health")
         first_dataset = first.state.store.dataset_id
     first.state.store.close()
-    second = create_app(db_path=db)
-    with TestClient(second) as client:
+    second = create_authenticated_app(db_path=db)
+    with AuthenticatedTestClient(second) as client:
         client.get("/api/health")
         records = rows(second, "api_requests")
         assert len(records) == 2

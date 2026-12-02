@@ -6,11 +6,10 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from fastapi.testclient import TestClient
 from process_flow_cad import convert_cad_bodies, export_cad_bytes
 from process_flow_kernel import ProcessGeometryState
 
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 
 
 def joined_structure(height, density=100, *, x=0, circular=False):
@@ -84,9 +83,9 @@ class JointConsumerTests(unittest.TestCase):
 
     def test_fresh_api_exposes_joint_template_and_executes_dual_branch_example(self):
         with tempfile.TemporaryDirectory() as directory:
-            app = create_app(db_path=Path(directory)/"test.sqlite3")
+            app = create_authenticated_app(db_path=Path(directory)/"test.sqlite3")
             try:
-                with TestClient(app) as client:
+                with AuthenticatedTestClient(app) as client:
                     bootstrap = client.get("/api/bootstrap").json()
                     joints = client.get("/api/process-step-templates?category=joint").json()
                     self.assertEqual({step["id"] for step in joints}, {"step_tpl_mr_joint", "step_tpl_tcb_joint"})
@@ -113,14 +112,14 @@ class JointConsumerTests(unittest.TestCase):
     def test_existing_database_does_not_get_missing_seed_template(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory)/"test.sqlite3"
-            first = create_app(db_path=path)
-            with TestClient(first):
+            first = create_authenticated_app(db_path=path)
+            with AuthenticatedTestClient(first):
                 with first.state.store._connection:
                     first.state.store._connection.execute("DELETE FROM process_step_templates WHERE id=?", ("step_tpl_mr_joint",))
             first.state.store.close()
-            second = create_app(db_path=path)
+            second = create_authenticated_app(db_path=path)
             try:
-                with TestClient(second) as client:
+                with AuthenticatedTestClient(second) as client:
                     ids = [step["id"] for step in client.get("/api/bootstrap").json()["processStepTemplates"]]
                     self.assertNotIn("step_tpl_mr_joint", ids)
             finally:

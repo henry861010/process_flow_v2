@@ -9,6 +9,7 @@ from typing import Any, Literal
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from process_flow_geometry_generators import (
     GeometryGeneratorRegistry,
@@ -25,6 +26,8 @@ from .analytics_http import AnalyticsMiddleware, AnalyticsRoute
 from .fixture_export import MAX_ARCHIVE_BYTES, build_fixture_archive, load_fixture_archive
 from .identifiers import generated_geometry_id
 from .geometry_validation import validate_catalog_structure
+from .identity.http import IdentityMiddleware, identity_router
+from .identity.service import DEV_HOSTS, IdentityService, IdentitySettings
 from .models import (
     CdbFileExportCreateRequest,
     DashboardJobsResponse,
@@ -81,10 +84,16 @@ def create_app(
     analytics_db_path: str | Path | None = None,
     generator_registry: GeometryGeneratorRegistry | None = None,
 ) -> FastAPI:
-    app = FastAPI(title="Process Flow API", version="0.0.0", lifespan=app_lifespan)
+    identity = IdentityService(IdentitySettings.from_environment())
+    app = FastAPI(
+        title="Process Flow API", version="0.0.0", lifespan=app_lifespan,
+        docs_url="/api/docs", redoc_url="/api/redoc", openapi_url="/api/openapi.json",
+        swagger_ui_oauth2_redirect_url="/api/docs/oauth2-redirect",
+    )
     app.router.route_class = AnalyticsRoute
     app.include_router(wafer_arrangement_router)
     app.include_router(data_fields_router)
+    app.include_router(identity_router(identity))
     app.state.store = SQLiteStore(db_path or default_db_path())
     configured_analytics_path = analytics_db_path or os.environ.get("PROCESS_FLOW_API_ANALYTICS_DB_PATH")
     if configured_analytics_path is None:
@@ -109,16 +118,20 @@ def create_app(
     )
     app.state.mesh_control_sets = MeshControlSetRegistry()
 
+    allowed_origins = [identity.settings.viewer_origin]
+    app.add_middleware(IdentityMiddleware, service=identity)
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=cors_origins(),
+        allow_origins=allowed_origins,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
         expose_headers=["X-Request-Id"],
     )
+    if identity.settings.mode == "oidc-dev":
+        app.add_middleware(TrustedHostMiddleware, allowed_hosts=sorted(DEV_HOSTS), www_redirect=False)
     app.add_middleware(AnalyticsMiddleware, recorder=app.state.analytics, store=app.state.store,
-                       allowed_origins=cors_origins())
+                       allowed_origins=allowed_origins)
 
     @app.exception_handler(DuplicateItemError)
     async def duplicate_handler(_: Request, error: DuplicateItemError):
@@ -559,18 +572,6 @@ def default_db_path() -> Path:
     if env_path:
         return Path(env_path)
     return Path(__file__).resolve().parents[5] / ".data" / "process-flow.sqlite3"
-
-
-def cors_origins() -> list[str]:
-    configured = os.environ.get("PROCESS_FLOW_API_CORS_ORIGINS")
-    if configured:
-        return [origin.strip() for origin in configured.split(",") if origin.strip()]
-    return [
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-        "http://localhost:3001",
-        "http://127.0.0.1:3001",
-    ]
 
 
 def get_store(request: Request) -> SQLiteStore:

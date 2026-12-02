@@ -7,10 +7,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fastapi.testclient import TestClient
 
 from process_flow_api import services as api_services
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 
 
 def _geometry(name, key, *, carrier=False):
@@ -115,8 +114,8 @@ def _carrier_span(document):
 class SchematicLayoutPreviewTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        self.app = create_app(db_path=Path(self.directory.name) / "layout.sqlite3")
-        self.client_context = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=Path(self.directory.name) / "layout.sqlite3")
+        self.client_context = AuthenticatedTestClient(self.app)
         self.client = self.client_context.__enter__()
         for name, key in (("carrier", "carrier.panel"), ("soc", "soc"), ("hbm", "hbm"), ("dmy", "wafer-dmy")):
             self.app.state.store.insert_geometry(_geometry(name, key, carrier=name == "carrier"))

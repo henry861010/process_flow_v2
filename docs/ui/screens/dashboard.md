@@ -16,7 +16,7 @@ source_of_truth:
 
 # Job Dashboard
 
-Route: `/dashboard`. Dashboard 是公開唯讀的即時 export 監控頁，資料來自
+`/dashboard` 是給已登入使用者的唯讀即時 export 監控頁，資料來自
 `GET /api/dashboard/jobs`，涵蓋所有 client 的 CDB、JSON。沿用
 [Design System](../design-system.md) 的淺色 tokens、字體與 Lucide icons。
 
@@ -45,11 +45,10 @@ label，複製完整原始路徑；成功顯示 `Copied` 兩秒，失敗顯示
 Stage 下方顯示與使用者 export drawer 相同的細部進度說明，例如
 `Imprinting feature 3 of 10.`、`Assigning feature 2 of 5 in layer 3 of 12.`、
 `Converted body 3 of 10.` 或 `Writing CDB nodes.`。只有 API allowlist 的固定文案與
-純數字模板會公開；未知訊息為 null，介面保留 stage 與 progress。桌面與手機皆顯示，
+純數字模板會顯示。未知訊息為 null，介面保留 stage 與 progress。桌面與手機皆顯示，
 沒有可靠 total 時也保留動作說明。
 
-公開回應與畫面允許 `targetFolderPath`，所有能存取 dashboard 的人皆可查看；不包含
-clientId、sourceLabel、其他主機 paths、meshControl、任意 worker
+API 回應與畫面包含 `targetFolderPath`，並省略 clientId、sourceLabel、其他主機 paths、meshControl、任意 worker
 message/warning 或 geometry。Stage 名稱由既定 enum 對應介面文字。
 
 ## 更新與錯誤

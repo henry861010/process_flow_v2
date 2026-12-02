@@ -7,17 +7,16 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from fastapi.testclient import TestClient
 
 from flow_requests import flow_create_payload, fixture_flow
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 
 
 class ManagementDeletionTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.app = create_app(db_path=Path(self.tmp.name) / "deletion.sqlite3")
-        self.context = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=Path(self.tmp.name) / "deletion.sqlite3")
+        self.context = AuthenticatedTestClient(self.app)
         self.client = self.context.__enter__()
         self.store = self.app.state.store
         self.bootstrap = self.client.get("/api/bootstrap").json()

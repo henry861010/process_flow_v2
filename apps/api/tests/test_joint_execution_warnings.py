@@ -6,9 +6,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fastapi.testclient import TestClient
 
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.models import ExecuteFlowResponse, GeometryPreviewResponse, PreviewSnapshot
 from process_flow_api.preview_sessions import PreviewSnapshotRecord
 from process_flow_kernel import ProcessGeometryState
@@ -92,8 +91,8 @@ def joint_flow(geometry_id="joint-warning-assembly", *, joint_template="step_tpl
 class JointExecutionWarningApiTests(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
-        self.app = create_app(db_path=Path(self.directory.name) / "warnings.sqlite3")
-        self.client_context = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=Path(self.directory.name) / "warnings.sqlite3")
+        self.client_context = AuthenticatedTestClient(self.app)
         self.client = self.client_context.__enter__()
         self.filled = assembly_geometry()
         self.app.state.store.insert_geometry(self.filled)

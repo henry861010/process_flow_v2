@@ -448,14 +448,13 @@ writing_output → finalizing`。Circle imprint/extension屬於`building_2d_mesh
 `processing_features` stage。`current/total`只在worker能精確計數時提供，不代表整體job百分比。
 Queued job另提供dynamic 1-based`queuePosition`；`runElapsedSeconds`在running時依現在時間計算。
 
-Job list/get/cancel 以 browser-generated `clientId` filter。這是 UI isolation，不是 authentication；知道 client id 的 caller 可讀取或取消該 client jobs。
+Job list/get/cancel 要求登入，並以瀏覽器產生的 `clientId` 篩選。已登入且持有對應 `clientId` 的使用者可讀取或取消該 client 的工作。
 
-另有公開唯讀 `GET /api/dashboard/jobs`，提供所有 client 的 active jobs 原子快照與
-running/queued counts，canceling 計入 running。它只公開 job ID、格式、狀態、時間、FIFO
+已登入的使用者可透過唯讀的 `GET /api/dashboard/jobs` 取得所有 client 的 active jobs 原子快照與
+running/queued counts，canceling 計入 running。快照包含 job ID、格式、狀態、時間、FIFO
 順位、stage/count progress、allowlisted 細部動作說明與 `targetFolderPath`（輸出檔案的
 parent directory，也是 `<jobId>.log` 所在資料夾，沿用已保存路徑、不解析 symlink）。
-所有可存取 dashboard 的人皆可看到 target folder；省略 clientId、sourceLabel、其他 paths、meshControl
-及任意 message/warning。耗時由 manager 的 monotonic clock 計算，快照不受 client history
+快照省略 clientId、sourceLabel、其他 paths、meshControl 及任意 message/warning。耗時由 manager 的 monotonic clock 計算，快照不受 client history
 筆數限制，terminal job 不列入。Viewer `/dashboard` 顯示此快照；完整契約見
 [API README](../../apps/api/README.md) 與 [Dashboard](../ui/screens/dashboard.md)。
 

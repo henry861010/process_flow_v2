@@ -66,55 +66,56 @@ companion modules。一般 kernel execution 不需要或載入 schematic；只�
 時需要安裝該套件。修改 presenter 或註冊規則時同步更新 API 的 presentation registry version，
 使 session／snapshot cache 失效而不改變 geometry hash。
 
-## 啟動 API
+## 啟動假 SSO 與 API
+
+本機預設使用假 SSO，業務 API 一律要求登入。從 repository root 在兩個終端機各執行一行。
 
 ```bash
-PROCESS_FLOW_API_CORS_ORIGINS=http://localhost:3001 \
-venv/bin/uvicorn process_flow_api.main:app --host 127.0.0.1 --port 8000
+venv/bin/python scripts/mock_oidc_server.py
+venv/bin/uvicorn process_flow_api.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
-Checks：
+未登入時，`/api/health` 回傳 `200`，`/api/bootstrap` 回傳 `401`。
 
 ```bash
-curl http://127.0.0.1:8000/api/health
-curl http://127.0.0.1:8000/api/bootstrap
+curl -i http://localhost:8000/api/health
+curl -i http://localhost:8000/api/bootstrap
 ```
 
-OpenAPI UI：`http://127.0.0.1:8000/docs`。
+登入後可用 `http://localhost:8000/api/docs` 開啟 OpenAPI UI。也可用啟動腳本啟動三個服務，腳本的 API 使用獨立的測試資料庫。 [SSO 開發交接](../architecture/sso-development-handoff.md#在本機跑假-sso)
 
 ## 啟動 viewer
 
 ```bash
 cd apps/viewer
 npm ci
-NEXT_PUBLIC_PROCESS_FLOW_API_BASE_URL=http://localhost:8000 npm run dev -- -p 3001
+npm run dev -- --hostname localhost -p 3000
 ```
 
-Open `http://localhost:3001`。
+開啟 `http://localhost:3000`，選 **Sign in** 並用合成帳號登入。 [本機測試帳號](../architecture/sso-development-handoff.md#在本機跑假-sso)
 
-Production-style static build：
+在本機以靜態 build 測試時，使用以下命令。
 
 ```bash
 cd apps/viewer
-NEXT_PUBLIC_PROCESS_FLOW_API_BASE_URL=http://localhost:8000 npm run build
+npm run build
 npm run start
 ```
 
-`NEXT_PUBLIC_PROCESS_FLOW_API_BASE_URL` 在 build time bake into output；API host 改變後必須 rebuild。`npm run start` 只用 Python static server serve `apps/viewer/out`。
+`npm run start` 用 Python 把 `apps/viewer/out` 服務在本機 port `3000`。`NEXT_PUBLIC_PROCESS_FLOW_API_BASE_URL` 在 build 時寫入 Viewer。API 位址改變後須重新 build。
 
 ### 即時 job dashboard
 
-開啟 `http://localhost:3001/dashboard`，或部署後的 viewer 網址 `/dashboard`。
-這是任何持有網址的人都可查看的唯讀頁面，顯示所有 client 的 CDB/JSON active exports：
+登入後開啟 `http://localhost:3000/dashboard`，或部署後的 Viewer 網址 `/dashboard`。
+唯讀頁面顯示所有 client 的 CDB/JSON active exports，包括
 執行中數量／並行上限、等待數量、stage、細部動作說明、耗時與全域 FIFO 順位。細部說明與
-使用者 export drawer 同源，只公開固定文案或純數字進度；終態不保留在畫面。
+使用者 export drawer 同源，限固定文案或純數字進度。終態不保留在畫面。
 
 有工作時每 2 秒更新，閒置時每 5 秒；頁面隱藏時暫停，回前景立即更新。
 失敗或超過 10 秒沒有成功快照會標示 stale 並凍結耗時，不代表 job 已失敗。可手動 Refresh。
-API 的 `GET /api/dashboard/jobs` 不需 clientId，僅回傳公開監控欄位。
+已驗證的 `GET /api/dashboard/jobs` 請求直接取得監控快照，省略 `clientId`。
 
-正式 viewer build 的 API base URL 必須是瀏覽器可連到的 API 位址，CORS 必須包含 viewer
-origin；不可把正式 build 指向訪客電腦的 localhost。沿用 static export 的
+正式 Viewer build 的 API base URL 必須是瀏覽器可連到的 API 位址。跨 origin 的請求由 API 依 `PROCESS_FLOW_AUTH_VIEWER_ORIGIN` 放行。沿用 static export 的
 `dashboard/index.html`，不需要新增 port 80 proxy。Queue 限單一 API process，restart 後清空；
 不要用多個 API workers 分攤同一 dashboard。
 
@@ -123,7 +124,9 @@ origin；不可把正式 build 指向訪客電腦的 localhost。沿用 static e
 | Variable | Component | Default | Notes |
 | --- | --- | --- | --- |
 | `PROCESS_FLOW_API_DB_PATH` | API | 設定的 process-flow.sqlite3（PROCESS_FLOW_API_DB_PATH） | SQLite path；parent 自動建立 |
-| `PROCESS_FLOW_API_CORS_ORIGINS` | API | localhost/127.0.0.1 ports 3000/3001 | Comma-separated exact origins |
+| `PROCESS_FLOW_AUTH_MODE` | API | `oidc-dev` | 本機使用 `oidc-dev`，正式部署設定 `adapter`。舊值 `off` 會使 API 啟動失敗。 |
+| `PROCESS_FLOW_AUTH_API_ORIGIN` | API | `http://localhost:8000`（本機） | 瀏覽器使用的 API origin。正式部署必填 HTTPS origin。 |
+| `PROCESS_FLOW_AUTH_VIEWER_ORIGIN` | API | `http://localhost:3000`（本機） | Viewer origin，同時決定 API 的 CORS 設定。正式部署必填 HTTPS origin。 |
 | `GEOMETRY_PREVIEW_EXPORT_TIMEOUT_SECONDS` | API sync preview | `30` | 只適用 synchronous CAD preview helper |
 | `EXPORT_MAX_CONCURRENT_JOBS` | API export jobs | `3` | Preferred queue concurrency variable |
 | `CDB_EXPORT_MAX_CONCURRENT_JOBS` | API export jobs | `3` | Legacy fallback；preferred variable 有設定時忽略 |
@@ -136,7 +139,7 @@ Startup 會 create schema 並在所有 resource tables 都 empty 時 load fixtur
 marker 不是 `2` 時，目前 implementation 會清空 resource tables；這個 PoC 不提供早期草案
 資料轉換。
 
-`POST /api/reset` 會清空所有 resources 並 reload fixtures。它沒有 authentication 或 environment guard；只可在確認資料可丟棄時使用。需要保留 local study 時，先停止 API 並備份 SQLite file 及其 WAL files。
+`POST /api/reset` 要求登入。呼叫會清空所有 resources 並重新載入 fixtures。只可在確認資料可丟棄時使用。需要保留 local study 時，先停止 API 並備份 SQLite file 及其 WAL files。
 
 Management 右下角的 fixture 選單可匯出目前資料、從匯出的四檔 JSON ZIP 還原資料，或以 repo
 fixtures 重設。`POST /api/reset-from-zip` 接受 `application/zip` 原始內容；匯入前會驗證檔案格式，

@@ -34,16 +34,26 @@ export function processFlowApiBaseUrl() {
   );
 }
 
+export function processFlowApiUrl(path: string) {
+  if (/^https?:\/\//i.test(path)) return path;
+  return `${processFlowApiBaseUrl()}${path.startsWith("/") ? path : `/${path}`}`;
+}
+
+export function apiResponse(path: string, init?: RequestInit): Promise<Response> {
+  const location = globalThis.location?.href;
+  const url = processFlowApiUrl(path);
+  const apiOrigin = new URL(processFlowApiBaseUrl(), location).origin;
+  const credentials = new URL(url, location).origin === apiOrigin ? "include" : "same-origin";
+  return fetch(url, { credentials, ...init });
+}
+
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body != null && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
 
-  const requestUrl = /^https?:\/\//i.test(path)
-    ? path
-    : `${processFlowApiBaseUrl()}${path}`;
-  const response = await fetch(requestUrl, {
+  const response = await apiResponse(path, {
     ...init,
     headers,
   });
@@ -54,6 +64,32 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
     throw new ApiRequestError(message, response.status, code);
   }
   return payload as T;
+}
+
+export type ApplicationUser = {
+  userId: string;
+  displayName: string | null;
+  canSignOut: boolean;
+};
+
+export async function loadApplicationUser(signal: AbortSignal): Promise<ApplicationUser> {
+  const response = await apiResponse("/api/auth/me", { cache: "no-store", signal });
+  if (!response.ok) {
+    throw new ApiRequestError("Unable to check your sign-in status.", response.status);
+  }
+  const user = await response.json();
+  if (typeof user?.userId !== "string" || user.userId.length === 0 || typeof user.canSignOut !== "boolean") {
+    throw new Error("The API returned an invalid sign-in status.");
+  }
+  return {
+    userId: user.userId,
+    displayName: typeof user.displayName === "string" ? user.displayName : null,
+    canSignOut: user.canSignOut,
+  };
+}
+
+export async function signOut(): Promise<void> {
+  await apiFetch("/api/auth/logout", { method: "POST" });
 }
 
 function getApiErrorMessage(payload: unknown): string | null {
@@ -106,7 +142,7 @@ export async function importProcessStepTemplates(file: File): Promise<StepTempla
 }
 
 async function downloadApiFile(path: string, filename: string): Promise<void> {
-  const response = await fetch(`${processFlowApiBaseUrl()}${path}`);
+  const response = await apiResponse(path);
   if (!response.ok) {
     const payload = await response.json().catch(() => null);
     const message = getApiErrorMessage(payload) ?? `API request failed: ${response.status}`;

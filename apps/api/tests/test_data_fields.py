@@ -2,9 +2,8 @@ import copy
 import sqlite3
 
 import pytest
-from fastapi.testclient import TestClient
 
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.models import DataFieldWrite, DataFieldAction, RecipeDataWrite
 from process_flow_api.data_fields import write_field, review_field, act_on_field, save_recipe_data
 from process_flow_api.repository import SQLiteStore, ResourceConflictError
@@ -202,8 +201,8 @@ def test_schema_16_upgrade_backup_and_no_payload_rewrite(tmp_path):
 
 
 def test_api_collection_does_not_change_execution_parameters(tmp_path):
-    app = create_app(db_path=tmp_path / 'api.sqlite3')
-    with TestClient(app) as client:
+    app = create_authenticated_app(db_path=tmp_path / 'api.sqlite3')
+    with AuthenticatedTestClient(app) as client:
         flow = client.get('/api/bootstrap').json()['processFlows'][0]
         ref = flow['definition']['stepRefs'][0]
         sid, tid = ref['stepRefId'], ref['processStepTemplateId']
@@ -271,8 +270,8 @@ def test_stale_template_metadata_cannot_undo_field_changes(store):
 
 def test_api_fixture_roundtrip_and_kernel_inputs_are_unchanged(tmp_path):
     from process_flow_kernel import FlowCompiler, InMemoryGeometryCatalog
-    app = create_app(db_path=tmp_path / 'roundtrip.sqlite3')
-    with TestClient(app) as client:
+    app = create_authenticated_app(db_path=tmp_path / 'roundtrip.sqlite3')
+    with AuthenticatedTestClient(app) as client:
         original = client.get('/api/bootstrap').json()
         flow = next(f for f in original['processFlows'] if f['id'] == 'flow_inst_aaa_demo_hbm4_alpha')
         ref = flow['definition']['stepRefs'][0]

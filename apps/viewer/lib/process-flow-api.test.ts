@@ -28,7 +28,8 @@ describe("step template JSON transfer", () => {
     vi.stubGlobal("fetch", fetch);
     try {
       await exportProcessStepTemplates();
-      expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/process-step-templates/export"));
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining("/api/process-step-templates/export"),
+        expect.objectContaining({ credentials: "include" }));
       expect(createObjectURL).toHaveBeenCalledWith(expect.any(Blob));
       expect(link.href).toBe("blob:step-templates");
       expect(link.download).toMatch(/^process-step-templates-\d{8}T\d{6}Z\.json$/);

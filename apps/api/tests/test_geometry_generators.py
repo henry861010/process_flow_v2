@@ -3,10 +3,9 @@ from __future__ import annotations
 import copy
 import unittest
 
-from fastapi.testclient import TestClient
 
 from flow_requests import flow_create_payload, fixture_flow
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_geometry_generators import GeometryGeneratorRegistry, register_builtin_generators
 from process_flow_geometry_generators.hbm import HbmGenerator
 from process_flow_kernel import GeometryArtifact
@@ -15,8 +14,8 @@ from process_flow_steps.pnp.adapters import adapt_geometry
 
 class GeometryGeneratorApiTests(unittest.TestCase):
     def setUp(self):
-        self.app = create_app(db_path=":memory:")
-        self.client = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=":memory:")
+        self.client = AuthenticatedTestClient(self.app)
 
     def tearDown(self):
         self.client.close()
@@ -60,9 +59,9 @@ class GeometryGeneratorApiTests(unittest.TestCase):
     def test_injected_registry_controls_catalog_and_compilation(self):
         registry = GeometryGeneratorRegistry()
         registry.register(HbmGenerator())
-        app = create_app(db_path=":memory:", generator_registry=registry)
+        app = create_authenticated_app(db_path=":memory:", generator_registry=registry)
         try:
-            with TestClient(app) as client:
+            with AuthenticatedTestClient(app) as client:
                 self.assertIs(app.state.geometry_generators, registry)
                 listed = client.get("/api/geometry-generators")
                 self.assertEqual([item["id"] for item in listed.json()], ["hbm"])

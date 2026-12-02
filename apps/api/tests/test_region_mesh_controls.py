@@ -9,8 +9,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 
 
 def structure():
@@ -32,8 +31,8 @@ def configuration():
 class RegionApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.app = create_app(db_path=Path(self.tmp.name) / "api.sqlite3")
-        self.context = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=Path(self.tmp.name) / "api.sqlite3")
+        self.context = AuthenticatedTestClient(self.app)
         self.client = self.context.__enter__()
 
     def tearDown(self):

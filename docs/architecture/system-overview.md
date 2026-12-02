@@ -95,9 +95,7 @@ running jobs；restart 後 history 會消失。
 ## 部署邊界
 
 Viewer 使用 `output: "export"`；`NEXT_PUBLIC_PROCESS_FLOW_API_BASE_URL` 會在 build time 寫入
-browser JavaScript。API CORS 必須包含 static host origin。
+browser JavaScript。跨 origin 的請求由 API 依 `PROCESS_FLOW_AUTH_VIEWER_ORIGIN` 放行。
 
-現行 service 沒有 authentication 或 authorization。`POST /api/reset` 具有破壞性，export
-endpoints 可寫入／取代 server-side absolute path，而 `clientId` 只做 list isolation，不是
-security identity。這些 endpoints 只適合受信任的 local environment；對外部署前必須另做
-security design。
+工作台與業務端點要求登入。本機預設用 loopback 假 SSO，正式部署設定公司 adapter。
+現行規則允許已登入的使用者執行 reset 與 export，其中 export 可寫入或取代 API 主機上的檔案。`clientId` 只用來篩選工作。 [SSO 開發交接](sso-development-handoff.md)

@@ -9,12 +9,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from process_flow_api.file_export_jobs import FileExportJob, FileExportProgress
 from process_flow_api.dashboard_progress import public_progress_message
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.models import DashboardJobsResponse
 
 
@@ -22,8 +21,8 @@ class DashboardTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
-        self.app = create_app(db_path=self.root / "business.sqlite3")
-        self.context = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=self.root / "business.sqlite3")
+        self.context = AuthenticatedTestClient(self.app)
         self.client = self.context.__enter__()
         self.manager = self.app.state.file_export_jobs
 
@@ -66,7 +65,7 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(response.headers["Cache-Control"], "no-store")
         return response.json()
 
-    def test_empty_public_endpoint_and_polling_classification(self):
+    def test_empty_dashboard_and_polling_classification(self):
         payload = self.snapshot()
         self.assertEqual(payload["jobs"], [])
         self.assertEqual(payload["runningCount"], 0)

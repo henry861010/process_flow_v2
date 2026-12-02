@@ -14,7 +14,7 @@ source_of_truth:
 
 # Process Flow API
 
-所有 flow payload 採 [資料模型 schema 3](../data-model.md)。OpenAPI 可由執行中的 `/openapi.json` 查看完整格式。
+所有 flow API 都要求登入。完整請求格式可在登入後從 `/api/openapi.json` 查看，flow payload 採 [資料模型 schema 3](../data-model.md)。
 
 | Method | Route | 行為 |
 | --- | --- | --- |

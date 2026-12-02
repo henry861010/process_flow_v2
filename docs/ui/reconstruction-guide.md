@@ -26,8 +26,8 @@ source_of_truth:
 
 重建或 review 前先完成：
 
-1. 依 [本機開發手冊](../operations/local-development.md) 啟動 API 與 Viewer。
-2. 呼叫 `POST /api/reset`，等待 `/api/bootstrap` 完成。
+1. 啟動假 SSO、API 與 Viewer，並用合成帳號登入。 [本機開發手冊](../operations/local-development.md)
+2. 從 Management 的 fixture 選單重設資料，等待 `/api/bootstrap` 完成。
 3. 固定 browser zoom `100%`、light scheme、locale `en-US`，依序檢查
    `1440×900`、`1024×768`、`390×844`。
 4. 由下表選擇 route 與 entry state；不要依賴上一個 route 留下的 client state。

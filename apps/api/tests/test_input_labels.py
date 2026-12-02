@@ -4,10 +4,9 @@ import copy
 import unittest
 from unittest.mock import patch
 
-from fastapi.testclient import TestClient
 
 from process_flow_api.fixture_export import build_fixture_archive, load_fixture_archive
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.models import GeometryPreviewRequest
 from process_flow_api.services import (
     materialize_preview_snapshots, prepare_preview_execution, resolve_preview_request,
@@ -16,8 +15,8 @@ from process_flow_api.services import (
 
 class InputLabelTests(unittest.TestCase):
     def setUp(self):
-        self.app = create_app(db_path=":memory:")
-        self.context = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=":memory:")
+        self.context = AuthenticatedTestClient(self.app)
         self.client = self.context.__enter__()
         self.bootstrap = self.client.get("/api/bootstrap").json()
         source = self.bootstrap["processFlows"][0]

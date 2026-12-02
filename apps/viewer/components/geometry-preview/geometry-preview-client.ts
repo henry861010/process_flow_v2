@@ -3,7 +3,8 @@ import type { SchematicDocument } from "./schematic-types";
 import {
   ApiRequestError,
   apiFetch,
-  processFlowApiBaseUrl,
+  apiResponse,
+  processFlowApiUrl,
 } from "@/lib/process-flow-api";
 import type {
   FlowContent,
@@ -129,7 +130,7 @@ export async function requestGeometryPreviewModel(
   snapshot: GeometryPreviewSnapshot,
   signal?: AbortSignal,
 ) {
-  const response = await fetch(apiUrl(snapshot.meshUrl), { signal });
+  const response = await apiResponse(snapshot.meshUrl, { signal });
   if (!response.ok) {
     throw new ApiRequestError(
       `Preview mesh request failed: ${response.status}`,
@@ -145,14 +146,8 @@ export async function requestGeometrySection(
   position: number,
   signal?: AbortSignal,
 ): Promise<GeometrySectionResponse> {
-  const url = new URL(apiUrl(snapshot.sectionUrl));
+  const url = new URL(processFlowApiUrl(snapshot.sectionUrl), globalThis.location?.href);
   url.searchParams.set("axis", axis);
   url.searchParams.set("position", String(position));
   return apiFetch<GeometrySectionResponse>(url.toString(), { signal });
-}
-
-function apiUrl(path: string) {
-  if (/^https?:\/\//i.test(path)) return path;
-  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
-  return `${processFlowApiBaseUrl()}${normalizedPath}`;
 }

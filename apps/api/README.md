@@ -18,25 +18,26 @@ source_of_truth:
 
 `apps/api` 是 FastAPI composition root，負責 HTTP validation、SQLite persistence/transactions、kernel orchestration，以及 preview/export worker lifecycle。Geometry generator engine 由 `packages/geometry_generators` 維護；`create_app` 預設明確註冊內建 generators，也可透過 `generator_registry` 注入自訂註冊結果。
 
-Canonical model/invariants 見 [`docs/data-model.md`](../../docs/data-model.md)，system flow 見 [System Architecture](../../docs/architecture/system-overview.md)。FastAPI 在 runtime 產生 OpenAPI，local UI 位於 `/docs`；本 README 不重複 schema examples。
+Canonical model/invariants 見 [`docs/data-model.md`](../../docs/data-model.md)，system flow 見 [System Architecture](../../docs/architecture/system-overview.md)。FastAPI 在 runtime 產生 OpenAPI，登入後可從 `/api/docs` 開啟 local UI。
 
-Request 與後端操作摘要保存於獨立 analytics SQLite；目前 request owner 為 `unknown`。
+Request 與後端操作摘要保存於獨立 analytics SQLite。已驗證請求使用應用 `user_id` 歸屬，匿名請求的 owner 為 `unknown`。
 設定、事件格式、SQL 查詢、備份與還原見 [Service 使用紀錄](../../docs/reference/analytics.md)。
 
 ## 啟動方式
 
-在 repository root 完成 Python packages 安裝後：
+在 repository root 完成 Python packages 安裝後，分別啟動假 SSO 與 API。
 
 ```bash
-PROCESS_FLOW_API_CORS_ORIGINS=http://localhost:3001 \
-venv/bin/uvicorn process_flow_api.main:app --host 127.0.0.1 --port 8000
+venv/bin/python scripts/mock_oidc_server.py
+venv/bin/uvicorn process_flow_api.main:app --host 127.0.0.1 --port 8000 --no-access-log
 ```
 
 ```bash
-curl http://127.0.0.1:8000/api/health
+curl -i http://localhost:8000/api/health
+curl -i http://localhost:8000/api/bootstrap
 ```
 
-完整 fresh setup、environment variables、reset/backup caveats 與 verification commands 見 [Local Development](../../docs/operations/local-development.md)。
+`/api/health` 供匿名就緒檢查，匿名讀取 `/api/bootstrap` 會收到 `401`。本機預設使用 `oidc-dev`，從 `http://localhost:3000` 的 Viewer 登入。正式部署指定公司 adapter。 [本機開發手冊](../../docs/operations/local-development.md) [身分驗證交接](../../docs/architecture/sso-development-handoff.md)
 
 ## Runtime 生命週期
 
@@ -54,8 +55,8 @@ Application shutdown 會 cancel queued exports、terminate running worker proces
 
 | Method | Path | Purpose |
 | --- | --- | --- |
-| `GET` | `/api/health` | Process health |
-| `GET` | `/api/dashboard/jobs` | Public read-only active export snapshot across all clients; no clientId required |
+| `GET` | `/api/health` | Process health and anonymous readiness check |
+| `GET` | `/api/dashboard/jobs` | Authenticated, read-only snapshot of active exports across all clients |
 | `GET` | `/api/bootstrap` | Process flows、step templates、geometry catalog bootstrap |
 | `GET` | `/api/fixture-export` | Current steps/flows/geometries three-file fixture ZIP |
 | `POST` | `/api/reset` | Destructive fixture reset |
@@ -147,7 +148,7 @@ Execute、preview session 的各 snapshot 與 legacy geometry-preview 回應另�
 警告並去重，因此後續 molding 仍可看到來源 joint 警告，無關分支不混入。
 警告不寫入 GeometryStructure、不阻止匯出，亦不修改已保存的 recipe 參數。
 
-### 公開 job dashboard
+### Job dashboard
 
 `GET /api/dashboard/jobs` 回傳 `generatedAt`、`maxConcurrentJobs`、`runningCount`（包含
 canceling）、`queuedCount` 與 `jobs`。僅列 queued/running/canceling；running/canceling 在前，
@@ -164,7 +165,7 @@ Job 欄位為 `jobId`、`targetFolderPath`、`kind`、`status`、`createdAt`、`
 `targetFolderPath` 為 API 主機上輸出檔案的 parent directory，沿用已保存的路徑、不解析
 symlink；該資料夾包含 `<jobId>.log`。三種格式與所有 active status 均提供完整資料夾路徑。
 
-此端點不要求 authentication，所有可存取 dashboard 的人皆可看到 target folder。
+已登入使用者可從此端點查看 target folder。
 除 `targetFolderPath` 外，不回傳其他 paths、clientId、sourceLabel、meshControl、worker
 任意 message/warning 或完整輸入。現有 client-filtered export API 不變。資料限單一 API process，
 restart 清空；這不是歷史、preview 或 analytics dashboard。
@@ -187,7 +188,7 @@ parse 完整字串。
 
 ## Security 邊界
 
-Current API 沒有 authentication/authorization。Reset endpoint 可刪除資料；export endpoint 可寫入/replace API host absolute path；`clientId` 不是 identity。只可部署在受信任 local environment。
+所有業務端點都要求已驗證的使用者身分。現行規則允許已登入的使用者執行 reset 與 export，其中 export 可寫入或取代 API 主機上的檔案。`clientId` 只用來篩選工作。 [SSO 開發交接](../../docs/architecture/sso-development-handoff.md)
 
 File export 的 JSON、CDB 主檔、CDB 附帶的 geometry／mesh-control JSON，以及每個
 job 的 log，皆明確設定為 `0777`（所有使用者可讀、寫與執行）。主檔在發布至最終路徑前
@@ -234,7 +235,7 @@ CDB 與 log 記錄實際 tolerance 及 XY alignment policy 3；這不保證所�
 ## 共用資料欄位
 
 SQLite schema 17；資料欄位與 geometry parameters 分開保存，只有 proposed / formal 兩種狀態。
-管理介面可直接核准或移除 proposed；不新增 authentication，actor 僅為未驗證姓名。
+登入後可透過管理介面核准或移除 proposed 欄位。`actor` 是表單輸入的姓名，已驗證身分由 API 的登入機制提供。
 
 | Method | Path | Purpose |
 | --- | --- | --- |

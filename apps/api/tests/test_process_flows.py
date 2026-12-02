@@ -5,8 +5,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
-from fastapi.testclient import TestClient
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.models import ProcessFlow, GeometryPreviewRequest, FlowConfiguration
 from process_flow_api.fixture_export import build_fixture_archive
 from process_flow_api.services import (
@@ -28,8 +27,8 @@ def values(flow, ref):
 class ProcessFlowTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
-        self.app = create_app(db_path=Path(self.tmp.name) / 'data.sqlite3')
-        self.context = TestClient(self.app)
+        self.app = create_authenticated_app(db_path=Path(self.tmp.name) / 'data.sqlite3')
+        self.context = AuthenticatedTestClient(self.app)
         self.client = self.context.__enter__()
         self.bootstrap = self.client.get('/api/bootstrap').json()
         self.flow = copy.deepcopy(next(f for f in self.bootstrap['processFlows'] if f['id'] == 'flow_inst_aaa_demo_hbm4_alpha'))

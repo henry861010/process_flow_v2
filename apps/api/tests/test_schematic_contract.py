@@ -7,11 +7,10 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
 from flow_requests import fixture_flow
-from process_flow_api.main import create_app
+from authenticated_api import AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.models import PreviewSnapshot, SchematicDocument
 from process_flow_schematic import CONDUCTOR_FILL, SOLDER_FILL
 
@@ -168,9 +167,9 @@ class SchematicContractTests(unittest.TestCase):
 
     def test_invalid_builder_document_does_not_turn_session_into_http_500(self):
         with tempfile.TemporaryDirectory() as directory:
-            app = create_app(db_path=Path(directory) / "test.sqlite3")
+            app = create_authenticated_app(db_path=Path(directory) / "test.sqlite3")
             try:
-                with TestClient(app) as client:
+                with AuthenticatedTestClient(app) as client:
                     bootstrap = client.post("/api/reset").json()
                     flow = fixture_flow(bootstrap)
                     with mock.patch("process_flow_api.preview_sessions.build_schematic", return_value={"schemaVersion": 1}):
@@ -188,9 +187,9 @@ class SchematicContractTests(unittest.TestCase):
 
     def test_dual_bump_flow_previews_formation_pnp_and_joint_with_existing_wire_shapes(self):
         with tempfile.TemporaryDirectory() as directory:
-            app = create_app(db_path=Path(directory) / "test.sqlite3")
+            app = create_authenticated_app(db_path=Path(directory) / "test.sqlite3")
             try:
-                with TestClient(app) as client:
+                with AuthenticatedTestClient(app) as client:
                     documents = {}
                     for step in ("main_bump", "pnp", "joint"):
                         response = client.post("/api/preview-sessions", json={
