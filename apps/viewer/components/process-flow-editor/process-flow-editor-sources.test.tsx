@@ -45,6 +45,7 @@ const { canvas, clearFile } = vi.hoisted(() => ({
 vi.mock("@xyflow/react", async (importOriginal) => ({
   ...await importOriginal<object>(), useReactFlow: () => canvas,
 }));
+vi.mock("@/components/auth/application-session", () => ({ useApplicationUser: () => ({ preferredUsername: "alice" }) }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("@/components/process-flow-fields/flow-gds-file-context", async (importOriginal) => ({
   ...await importOriginal<object>(), useFlowGdsFile: () => ({ clearFile }),
@@ -179,15 +180,15 @@ beforeEach(() => {
     geometryEntityJson: geometryFixtures[0] as GeometryGeneratorPreview["geometryEntityJson"],
   }));
   vi.mocked(getProcessFlow).mockImplementation(async () => source);
-  vi.mocked(createProcessFlow).mockImplementation(async (body) => ({ ...structuredClone(body), id: "new-branch", revision: 1 }));
-  vi.mocked(updateProcessFlow).mockImplementation(async (id, body) => ({ ...structuredClone(body), id, revision: body.revision + 1 }));
+  vi.mocked(createProcessFlow).mockImplementation(async (body) => ({ ...structuredClone(body), owner: "alice", id: "new-branch", revision: 1 }));
+  vi.mocked(updateProcessFlow).mockImplementation(async (id, body) => ({ ...structuredClone(body), owner: source.owner, id, revision: body.revision + 1 }));
   vi.mocked(listFlowDrafts).mockResolvedValue([]);
   vi.mocked(saveFlowDraft).mockImplementation(async (body) => {
     savedDraft = { ...structuredClone(body), id: "branch-draft", revision: 1, createdAt: "2026-11-05T12:00:00Z", updatedAt: "2026-11-05T12:00:00Z" };
     return savedDraft;
   });
   vi.mocked(getFlowDraft).mockImplementation(async () => savedDraft);
-  vi.mocked(commitFlowDraft).mockImplementation(async (_draft, body) => ({ ...structuredClone(body), id: "committed-branch", revision: 1 }));
+  vi.mocked(commitFlowDraft).mockImplementation(async (_draft, body) => ({ ...structuredClone(body), owner: "alice", id: "committed-branch", revision: 1 }));
 });
 afterEach(() => {
   sessions.splice(0).forEach((session) => session.unmount());
@@ -215,7 +216,9 @@ async function editor(search = "") {
     graph: () => props(render(), ProcessFlowGraph),
     saveDialog: () => props(render(), SaveInformationDialog),
     async start() {
-      props(render(), EditorShellHeader).onStartFrom();
+      const { onStartFrom } = props(render(), EditorShellHeader);
+      if (!onStartFrom) throw new Error("Start from is unavailable");
+      onStartFrom();
       const loaded = await props(render(), FlowSourceDialog).onUseFlow(source.id);
       if (loaded) props(render(), FlowSourceDialog).onClose();
       await flush();
@@ -869,10 +872,11 @@ describe("flow editor sources and save targets", () => {
     expect(preview.request.flow!.configuration.stepConfigurations.step.recipeCandidates[0].parameterValues).toEqual({ counts: [] });
     expect(app.openSave().blockingIssues).toEqual([]); await app.save();
     const request = vi.mocked(createProcessFlow).mock.calls[0][0];
+    expect(request).not.toHaveProperty("owner");
     expect(request.configuration.stepConfigurations.step.recipeCandidates[0].parameterValues).toEqual({ counts: [] });
     expect(source).toEqual(original);
     expect(openStepEditor(app)).toMatchObject({ hasUnsavedRecipeChanges: false, recipeDataEdits: [] });
-    source = { ...request, id: "new-branch", revision: 1 };
+    source = { ...request, owner: "alice", id: "new-branch", revision: 1 };
     const resumed = await editor("?flowId=new-branch");
     expect(resumed.graph().nodes.find((node) => node.type === "processStep")!.data.status).toBe("ready");
   });
@@ -904,6 +908,8 @@ describe("flow editor sources and save targets", () => {
 
   it("starts unsaved, creates a separate flow after edits and updates only that new ID thereafter", async () => {
     const app = await editor();
+    expect(text(EditorShellHeader(app.header())).match(/Start from…/g)).toHaveLength(2);
+    expect(app.header().saveLabel).toBe("Save flow…");
     expect(await app.start()).toBe(true);
     expect(window.location.search).toBe("");
     expect(app.status()).toMatchObject({ progress: "Unsaved changes", saved: false });
@@ -928,7 +934,8 @@ describe("flow editor sources and save targets", () => {
     expect(request).not.toHaveProperty("revision");
     expect(source).toEqual(beforeSource);
     expect(window.location.search).toBe("?flowId=new-branch");
-    expect(app.header().draftControl).toBeNull();
+    expect(app.header()).toMatchObject({ saveLabel: "Update flow…", draftControl: null });
+    expect(text(EditorShellHeader(app.header()))).not.toContain("Start from…");
     app.openSave(); await app.save();
     expect(updateProcessFlow).toHaveBeenCalledWith("new-branch", expect.objectContaining({ revision: 1, origin: request.origin }));
     expect(app.status().progress).toBe("Saved flow · revision 2");
@@ -946,19 +953,12 @@ describe("flow editor sources and save targets", () => {
     expect(source).toEqual(beforeSource);
   });
 
-  it("clears an existing edit target and numbers subsequent branches in the same editor", async () => {
+  it("shows the update action for a view-only flow but disables it", async () => {
+    source.canEdit = false;
     const app = await editor(`?flowId=${source.id}`);
-    expect(app.status().saved).toBe(true);
-    await app.start();
-    expect(app.openSave()).toMatchObject({ hasTarget: false, metadata: { name: `${source.name} (branch)` } });
-    await app.save();
-    await app.start();
-    expect(app.openSave()).toMatchObject({ hasTarget: false, metadata: { name: `${source.name} (branch 2)` } });
-    expect(window.location.search).toBe("");
-    expect(app.status().saved).toBe(false);
-    expect(createProcessFlow).toHaveBeenCalledOnce();
-    expect(updateProcessFlow).not.toHaveBeenCalled();
-    expect(source).toEqual(beforeSource);
+    expect(app.header()).toMatchObject({ saveLabel: "Update flow…", saveDisabled: true, draftControl: null });
+    expect(text(EditorShellHeader(app.header()))).not.toContain("Start from…");
+    expect(app.status().progress).toBe("View only");
   });
 
   it("saves a branch draft, resumes it and commits a new flow with the same origin", async () => {
@@ -977,6 +977,7 @@ describe("flow editor sources and save targets", () => {
     expect(window.location.search).toBe("?draftId=branch-draft");
     const resumed = await editor("?draftId=branch-draft");
     expect(resumed.status()).toMatchObject({ saved: true, progress: savedDraftStatus });
+    expect(resumed.header()).toMatchObject({ saveLabel: "Save flow…", onStartFrom: expect.any(Function) });
     resumed.openSave(); await resumed.save();
     expect(commitFlowDraft).toHaveBeenCalledWith(savedDraft, expect.objectContaining({
       origin: savedDraft.origin, definition: source.definition, configuration: source.configuration,
@@ -984,6 +985,7 @@ describe("flow editor sources and save targets", () => {
     expect(createProcessFlow).not.toHaveBeenCalled();
     expect(updateProcessFlow).not.toHaveBeenCalled();
     expect(window.location.search).toBe("?flowId=committed-branch");
+    expect(resumed.header()).toMatchObject({ saveLabel: "Update flow…", onStartFrom: undefined });
     expect(source).toEqual(beforeSource);
   });
 
@@ -1030,20 +1032,21 @@ describe("flow editor sources and save targets", () => {
   });
 
   it("preserves unsaved edits when source replacement is cancelled or loading fails", async () => {
-    const app = await editor(`?flowId=${source.id}`);
+    const app = await editor();
+    await app.start();
     app.openSave().onChange({ name: "Unsaved name" });
     app.saveDialog().onClose();
-    app.header().onStartFrom();
+    app.header().onStartFrom!();
     const pending = props(app.render(), FlowSourceDialog).onUseFlow(source.id);
     await app.flush();
     const confirmation = find(app.render(), (element) => element.type === EditorDialog && element.props.title === "Discard unsaved changes?");
     button(confirmation.props.footer, "Keep editing").props.onClick();
     expect(await pending).toBe(false);
     expect(app.header().subtitle).toBe("Unsaved name");
-    expect(window.location.search).toBe(`?flowId=${source.id}`);
+    expect(window.location.search).toBe("");
     vi.mocked(getProcessFlow).mockRejectedValueOnce(new Error("Source unavailable"));
     await expect(props(app.render(), FlowSourceDialog).onUseFlow(source.id)).rejects.toThrow("Source unavailable");
-    expect(app.openSave()).toMatchObject({ metadata: { name: "Unsaved name" }, hasTarget: true });
+    expect(app.openSave()).toMatchObject({ metadata: { name: "Unsaved name" }, hasTarget: false });
     expect(source).toEqual(beforeSource);
   });
 
@@ -1063,22 +1066,30 @@ describe("flow editor sources and save targets", () => {
     expect(source).toEqual(beforeSource);
   });
 
-  it("validates missing step dependencies before replacing the current saved flow", async () => {
-    const app = await editor(`?flowId=${source.id}`);
+  it("validates missing step dependencies before replacing the current branch", async () => {
+    const app = await editor();
+    await app.start();
     const invalid = structuredClone(source);
     invalid.definition.stepRefs[0].processStepTemplateId = "missing-template";
     vi.mocked(getProcessFlow).mockResolvedValueOnce(invalid);
-    app.header().onStartFrom();
-    await expect(props(app.render(), FlowSourceDialog).onUseFlow(source.id)).rejects.toThrow("Missing step templates");
-    expect(app.openSave()).toMatchObject({ hasTarget: true, metadata: { name: source.name } });
-    expect(window.location.search).toBe(`?flowId=${source.id}`);
+    app.header().onStartFrom!();
+    const pending = props(app.render(), FlowSourceDialog).onUseFlow(source.id);
+    const rejection = expect(pending).rejects.toThrow("Missing step templates");
+    await app.flush();
+    const confirmation = find(app.render(), (element) => element.type === EditorDialog && element.props.title === "Discard unsaved changes?");
+    button(confirmation.props.footer, "Discard changes").props.onClick();
+    await rejection;
+    expect(app.openSave()).toMatchObject({ hasTarget: false, metadata: { name: `${source.name} (branch)` } });
+    expect(window.location.search).toBe("");
     expect(app.graph().nodes).toHaveLength(source.definition.flowInputs.length + source.definition.stepRefs.length);
     expect(source).toEqual(beforeSource);
   });
 
   it("keeps direct editing and conflict reload on the original flow identity", async () => {
     const app = await editor(`?flowId=${source.id}`);
-    expect(app.header().draftControl).toBeNull();
+    expect(app.header()).toMatchObject({ saveLabel: "Update flow…", saveDisabled: false, draftControl: null });
+    expect(text(EditorShellHeader(app.header()))).not.toContain("Start from…");
+    expect(openStepEditor(app)).toMatchObject({ saveLabel: "Update flow…", canSaveDraft: false });
     app.openSave().onChange({ name: "Edited" });
     vi.mocked(updateProcessFlow).mockRejectedValueOnce(new ApiRequestError("Flow changed in another session.", 409));
     await app.save();
@@ -1147,18 +1158,19 @@ describe("flow editor sources and save targets", () => {
     expect(updateProcessFlow).not.toHaveBeenCalled();
   });
 
-  it("does not let an old edit-layout completion mark a new branch as saved", async () => {
-    let completeFit!: (value: boolean) => void;
-    canvas.fitView.mockReturnValueOnce(new Promise<boolean>((resolve) => { completeFit = resolve; }));
-    const app = await editor(`?flowId=${source.id}`);
-    // The initial URL load has not yet finished fitting its viewport.
-    const pending = app.start(); await app.flush();
-    const confirmation = elements(app.render()).find((element) => element.type === EditorDialog && element.props.title === "Discard unsaved changes?");
-    if (confirmation) button(confirmation.props.footer, "Discard changes").props.onClick();
-    await pending;
-    completeFit(true); await app.flush();
-    expect(app.status()).toMatchObject({ saved: false, progress: "Unsaved changes" });
-    expect(beforeUnload.size).toBeGreaterThan(0);
+  it("keeps creation actions hidden while a saved flow loads and directs legacy copy links to Home", async () => {
+    let finishLoad!: (flow: ProcessFlow) => void;
+    vi.mocked(getProcessFlow).mockReturnValueOnce(new Promise((resolve) => { finishLoad = resolve; }));
+    const app = await editor(`?flowId=${source.id}&copy=1`);
+    expect(app.header()).toMatchObject({ saveLabel: "Update flow…", saveDisabled: true, draftControl: null });
+    expect(text(EditorShellHeader(app.header()))).not.toContain("Start from…");
+
+    finishLoad(source);
+    await app.flush(); await app.flush();
+    expect(app.header()).toMatchObject({ saveLabel: "Update flow…", saveDisabled: false, draftControl: null });
+    expect(text(EditorShellHeader(app.header()))).not.toContain("Start from…");
+    expect(text(app.render())).toContain("choose Create Flow on Home and use Start from… there.");
+    expect(window.location.search).toBe(`?flowId=${source.id}`);
   });
 });
 

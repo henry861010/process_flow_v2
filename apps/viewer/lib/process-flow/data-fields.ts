@@ -31,8 +31,8 @@ const fieldPath = (templateId: string, fieldId?: string) => `/process-step-templ
 export const loadFieldTemplate = (id: string) => apiFetch<ProcessStepTemplate>(`/api/process-step-templates/${encodeURIComponent(id)}`);
 export const listFieldReviews = () => apiFetch<FieldReview[]>('/api/data-field-reviews');
 export const getFieldReview = (templateId: string, fieldId: string) => apiFetch<FieldReview>(`/api${fieldPath(templateId, fieldId)}/review`);
-export function writeDataField(templateId: string, spec: DataFieldSpec, revision: number, actor: string, fieldId?: string) {
-  return apiFetch<ProcessStepTemplate>(`/api${fieldPath(templateId, fieldId)}`, {
+export function writeDataField(templateId: string, spec: DataFieldSpec, revision: number, actor: string, fieldId?: string, source?: { flowId: string } | { draftId: string }) {
+  return apiFetch<ProcessStepTemplate>(`/api${fieldPath(templateId, fieldId)}${source ? "?" + new URLSearchParams(source) : ""}`, {
     method: fieldId ? 'PUT' : 'POST', body: JSON.stringify({ ...spec, revision, actor }),
   });
 }

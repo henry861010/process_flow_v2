@@ -94,7 +94,8 @@ class ProcessFlowApiTests(unittest.TestCase):
 
         expected_payloads = {
             "process-step-templates.json": bootstrap["processStepTemplates"],
-            "process-flows.json": bootstrap["processFlows"],
+            "process-flows.json": [{**{k: v for k, v in flow.items() if k not in ("canManageMembers","canEdit","canDelete")}, "schemaVersion": 5, "accessGrants": []}
+                                   for flow in bootstrap["processFlows"]],
             "geometries.json": bootstrap["geometries"],
         }
         with zipfile.ZipFile(BytesIO(response.content)) as archive:

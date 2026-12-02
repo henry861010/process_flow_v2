@@ -37,8 +37,9 @@ type PanelState =
 export function GeometryPreviewPanel({
   preview,
   onClose,
-  onFileExportJobCreated,
+  onFileExportJobCreated, allowJsonExport = true,
 }: {
+  allowJsonExport?: boolean;
   preview: GeometryPreviewContext;
   onClose: () => void;
   onFileExportJobCreated?: (job: FileExportJob) => void;
@@ -173,14 +174,14 @@ export function GeometryPreviewPanel({
         </div>
 
         <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t bg-white px-4 py-3">
-          <Button
+          {allowJsonExport && <Button
             variant="outline"
             disabled={!ready}
             onClick={() => openFileExportDialog("json")}
           >
             <FileJson />
             Export JSON
-          </Button>
+          </Button>}
           <Button
             variant="outline"
             disabled={!ready}
@@ -194,6 +195,7 @@ export function GeometryPreviewPanel({
 
       {fileExportDialogKind && targetSnapshot ? (
         <FileExportDialog
+          previewSessionId={state.status === "ready" ? state.session.sessionId : undefined}
           kind={fileExportDialogKind}
           geometryStructure={targetSnapshot.geometryEntityJson.structure}
           geometryHash={targetSnapshot.geometryHash}

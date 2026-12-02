@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import { ArrowLeft, ChevronRight, Eye, FlaskConical, Pencil, Plus, Trash2, X } from "lucide-react";
+import { useApplicationUser } from "@/components/auth/application-session";
 import { AddRecipeDataFieldDialog } from "@/components/data-fields/add-recipe-data-field-dialog";
 import { RecipeDataFields, RecipeDataSummary, useRecipeFieldTemplate } from "@/components/data-fields/recipe-data-fields";
 import { StepTemplateDetails } from "@/components/process-flow-fields/step-template-details";
@@ -40,6 +41,7 @@ type StepEditorDialogProps = {
   stepRef: StepRef;
   template: ProcessStepTemplate;
   topologyLocked: boolean;
+  fieldSource?: { flowId: string } | { draftId: string };
   configuration?: StepConfiguration;
   onClose: () => void;
   onStepLabelChange: (label: string) => void;
@@ -47,6 +49,7 @@ type StepEditorDialogProps = {
   stepPreviewAvailability: PreviewAvailability;
   onPreviewStep: () => void;
   onDelete: () => void;
+  saveLabel: string;
   canSaveDraft?: boolean;
   hasUnsavedRecipeChanges?: boolean;
   recipeDataEdits?: RecipeDataEdit[];
@@ -60,12 +63,14 @@ function markOutgoingPage(element: HTMLDivElement | null) {
 
 export function StepEditorDialog({
   stepRef, template, topologyLocked, configuration = emptyConfiguration, onClose, onStepLabelChange,
-  onStepConfigurationChange, stepPreviewAvailability, onPreviewStep, onDelete, canSaveDraft, hasUnsavedRecipeChanges,
-  recipeDataEdits, onTemplateUpdated, initialRecipeId,
+  onStepConfigurationChange, stepPreviewAvailability, onPreviewStep, onDelete, saveLabel, canSaveDraft, hasUnsavedRecipeChanges,
+  recipeDataEdits, onTemplateUpdated, initialRecipeId, fieldSource,
 }: StepEditorDialogProps) {
+  const user = useApplicationUser();
+  const needsSavedSource = Boolean(user && !user.isSuperManager && !fieldSource);
   const initialRecipe = configuration.recipeCandidates.find((recipe) => recipe.recipeId === initialRecipeId);
   const [navigation, setNavigation] = React.useState<Navigation>(() => ({
-    current: initialRecipe ? { page: "recipe", draft: structuredClone(initialRecipe), creating: false } : { page: "overview" },
+    current: initialRecipe && !topologyLocked ? { page: "recipe", draft: structuredClone(initialRecipe), creating: false } : { page: "overview" },
     visit: 0,
     focus: "initial",
   }));
@@ -194,7 +199,7 @@ export function StepEditorDialog({
             <RecipeCandidates configuration={configuration} template={template}
               onBack={() => navigate({ page: "overview" }, true, "edit")} onAdd={startAddRecipe}
               onEdit={(recipe) => navigate({ page: "recipe", draft: structuredClone(recipe), creating: false })}
-              onDelete={setDeleteRecipeId} onAddField={() => setFieldDialog("open")}
+              needsSavedSource={needsSavedSource} onDelete={setDeleteRecipeId} onAddField={() => setFieldDialog("open")}
               addFieldButton={leaving ? undefined : addFieldButton} fieldAdded={!leaving && fieldDialog === "added"} />
           ) : (
             <div className="space-y-4 [&_[data-parameter-description]]:hidden">
@@ -236,7 +241,7 @@ export function StepEditorDialog({
         {view.page === "recipe" ? (
           <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t bg-white px-4 py-3">
             <p className="min-w-0 basis-full self-center text-xs text-muted-foreground sm:flex-1 sm:basis-auto">
-              Apply changes, then choose Save flow…{canSaveDraft ? " or Save Draft" : ""} to write them to the database.
+              Apply changes, then choose {saveLabel}{canSaveDraft ? " or Save Draft" : ""} to write them to the database.
             </p>
             <Button type="button" variant="outline" onClick={() => returnToCandidates(view)}>Cancel</Button>
             <Button type="button" disabled={cannotApply} onClick={() => applyRecipeChanges(view, dataEdit)}>Apply changes</Button>
@@ -274,7 +279,7 @@ export function StepEditorDialog({
         </section>
       </div>
       {fieldDialog === "open" && (
-        <AddRecipeDataFieldDialog templateId={template.id} returnFocus={addFieldButton}
+        <AddRecipeDataFieldDialog source={fieldSource} templateId={template.id} returnFocus={addFieldButton}
           onClose={() => setFieldDialog("closed")} onAdded={(next) => {
             onTemplateUpdated?.(next);
             setFieldDialog("added");
@@ -297,7 +302,7 @@ export function StepEditorDialog({
 
 function StepOverview({ stepRef, template, topologyLocked, configuration, onStepLabelChange, onStepConfigurationChange,
   stepPreviewAvailability, onPreviewStep, onDelete, onEdit,
-}: Omit<StepEditorDialogProps, "onClose" | "configuration" | "recipeDataEdits" | "onTemplateUpdated" | "initialRecipeId"> & {
+}: Omit<StepEditorDialogProps, "onClose" | "configuration" | "recipeDataEdits" | "onTemplateUpdated" | "initialRecipeId" | "saveLabel"> & {
   configuration: StepConfiguration;
   onEdit: () => void;
 }) {
@@ -331,7 +336,7 @@ function StepOverview({ stepRef, template, topologyLocked, configuration, onStep
       <section aria-label="Active recipe" className="space-y-4 border-t pt-5">
         <h3 className="text-sm font-semibold">Active recipe</h3>
         <FormField label="Apply recipe">
-          <select className={fieldClass} value={applied?.recipeId ?? ""} disabled={!hasCandidates}
+          <select className={fieldClass} value={applied?.recipeId ?? ""} disabled={topologyLocked || !hasCandidates}
             onChange={(event) => onStepConfigurationChange({ ...configuration, selectedRecipeId: event.target.value })}>
             {!applied ? <option value="" disabled>{hasCandidates ? "Choose a recipe" : "No recipes"}</option> : null}
             {configuration.recipeCandidates.map((recipe) => (
@@ -353,13 +358,13 @@ function StepOverview({ stepRef, template, topologyLocked, configuration, onStep
         )}
       </section>
       <div className="flex justify-end border-t pt-4">
-        <Button type="button" size="sm" data-recipe-focus="edit" onClick={onEdit}><Pencil aria-hidden="true" />Edit recipe</Button>
+        {topologyLocked ? <div className="w-full space-y-3">{configuration.recipeCandidates.filter((r) => r !== applied).map((recipe) => <section key={recipe.recipeId}><h3>{recipe.name}</h3><RecipeParameterSummary definitions={template.parameterDefinitions} recipe={recipe} /><RecipeDataSummary template={template} recipe={recipe} /></section>)}</div> : <Button type="button" size="sm" data-recipe-focus="edit" onClick={onEdit}><Pencil aria-hidden="true" />Edit recipe</Button>}
       </div>
     </div>
   );
 }
 
-function RecipeCandidates({ configuration, template, onBack, onAdd, onEdit, onDelete, onAddField, addFieldButton, fieldAdded }: {
+function RecipeCandidates({ configuration, template, onBack, onAdd, onEdit, onDelete, onAddField, addFieldButton, fieldAdded, needsSavedSource }: {
   configuration: StepConfiguration;
   template: ProcessStepTemplate;
   onBack: () => void;
@@ -369,6 +374,7 @@ function RecipeCandidates({ configuration, template, onBack, onAdd, onEdit, onDe
   onAddField: () => void;
   addFieldButton?: React.RefObject<HTMLButtonElement>;
   fieldAdded: boolean;
+  needsSavedSource: boolean;
 }) {
   const parameterNames = template.parameterDefinitions.map((definition) => definition.name).join(", ") || "No parameters";
   return (
@@ -377,11 +383,12 @@ function RecipeCandidates({ configuration, template, onBack, onAdd, onEdit, onDe
         <Button type="button" variant="ghost" size="sm" onClick={onBack}><ArrowLeft aria-hidden="true" />Back to step</Button>
         <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <h3 tabIndex={-1} data-recipe-focus="initial" className="text-base font-semibold outline-none">Candidate recipes</h3>
-          <Button ref={addFieldButton} type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={onAddField}
+          <Button disabled={needsSavedSource} ref={addFieldButton} type="button" variant="outline" size="sm" aria-haspopup="dialog" onClick={onAddField}
             className="ml-auto border-rose-300 bg-rose-50 text-rose-800 hover:bg-rose-100 hover:text-rose-900 focus-visible:ring-rose-600">
             <FlaskConical aria-hidden="true" />Add data field
           </Button>
         </div>
+        {needsSavedSource && <p className="text-sm text-muted-foreground">Save your draft to propose a shared field.</p>}
         <p role="status" className={cn("text-sm text-primary", !fieldAdded && "sr-only")}>
           {fieldAdded ? "Data field added. Open a recipe to enter a value." : null}
         </p>

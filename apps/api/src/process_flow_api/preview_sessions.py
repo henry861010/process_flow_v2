@@ -11,7 +11,7 @@ import math
 import os
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Hashable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Generic, Literal, Protocol, TypeVar, cast
 from process_flow_kernel.infrastructure.step_cache import MemoryStepExecutionCache, retained_size
 from process_flow_kernel import GeometryArtifact
@@ -135,6 +135,10 @@ class PreviewSessionRecord:
     initial_snapshot_id: str
     snapshots: tuple[PreviewSnapshotRecord, ...]
     cache_weight: int
+
+    actor: str | None = None
+    flow_id: str | None = None
+    draft_id: str | None = None
 
     def snapshot(self, snapshot_id: str) -> PreviewSnapshotRecord | None:
         return next(
@@ -367,12 +371,14 @@ class PreviewSessionManager:
         self,
         store: SQLiteStore,
         body: GeometryPreviewRequest,
+        *, actor: str | None = None, flow_id: str | None = None,
     ) -> JsonObject:
         context = resolve_preview_request(store, body)
         request_hash = await asyncio.to_thread(
             content_hash,
             {
                 **preview_request_identity(context),
+                "actor": actor, "sourceFlow": flow_id, "sourceDraft": body.sourceDraftId, "dataset": store.dataset_id if actor is not None else None,
                 "schematicVersion": SCHEMATIC_PRESENTATION_VERSION,
             },
         )
@@ -384,7 +390,8 @@ class PreviewSessionManager:
                 analytics_context["usage"]["properties"]["cache_hit"] = self._sessions.get(session_id) is not None
 
         async def build() -> PreviewSessionRecord:
-            return await self._build_session(context, session_id, request_hash)
+            record = await self._build_session(context, session_id, request_hash)
+            return replace(record, actor=actor, flow_id=flow_id, draft_id=body.sourceDraftId)
 
         session = await self._get_or_compute(
             cache=self._sessions,
@@ -395,6 +402,16 @@ class PreviewSessionManager:
             registry_label="preview session",
         )
         return session.payload()
+
+    def authorize(self, session_id, actor, store):
+        session = self._sessions.get(session_id)
+        if session is None or session.actor != actor:
+            raise NotFoundError("Preview session")
+        if session.flow_id:
+            store.access.require(session.flow_id, actor)
+        if session.draft_id:
+            store.access.require_draft(session.draft_id, actor)
+        return session
 
     async def mesh_asset(
         self,

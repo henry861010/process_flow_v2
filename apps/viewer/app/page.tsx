@@ -21,6 +21,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import type { ProcessFlow } from "@/lib/process-flow/types";
 import { loadBootstrap } from "@/lib/process-flow-api";
+import { FlowCard } from "./flow-card";
 
 type HomeData = {
   flows: ProcessFlow[];
@@ -108,25 +109,8 @@ export default function Home() {
             </div>
           ) : homeData.flows.length > 0 ? (
             <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-              {homeData.flows.map((template) => (
-                <Link
-                  key={template.id}
-                  href={`/flow-editor?flowId=${encodeURIComponent(template.id)}`}
-                  className="group grid min-h-28 grid-cols-[minmax(0,7fr)_minmax(0,3fr)] items-center rounded-md border bg-white p-5 shadow-sm transition hover:-translate-y-0.5 hover:border-primary/60 hover:shadow-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
-                >
-                  <div className="min-w-0 pr-4">
-                    <h3 className="truncate text-base font-semibold" title={template.name}>
-                      {template.name}
-                    </h3>
-                    <Badge variant="outline" className="mt-2">r{template.revision}</Badge>
-                  </div>
-                  <div className="min-w-0 text-right">
-                    <Badge variant="outline">{template.version}</Badge>
-                    <p className="mt-2 truncate text-xs text-muted-foreground" title={template.owner}>
-                      {template.owner || "Unassigned"}
-                    </p>
-                  </div>
-                </Link>
+              {homeData.flows.map((flow) => (
+                <FlowCard key={flow.id} flow={flow} />
               ))}
             </div>
           ) : (

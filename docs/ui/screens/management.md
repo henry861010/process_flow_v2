@@ -17,6 +17,10 @@ Route: `/management`。管理 Process steps、Flows、Geometries、Flow drafts�
 
 Flow rows 顯示 metadata 與 revision，提供 Edit、Delete。Edit 前往統一 Flow Editor，僅能更新同一 flow；Delete 帶目前 revision，409／404 刷新資料並提示，不自動重試刪除。既有 Origin 歷史資訊不阻擋來源刪除。
 
+有 `canManageMembers` 的 flow 列提供 `Permission Management`，與首頁卡片共用權限視窗及授權資料。視窗顯示 flow 名稱、Owner 與 Editor／Viewer 清單。桌面並排顯示清單，窄螢幕上下排列。
+
+從目標角色的 `+` 依公司帳號前綴搜尋。未授權者可直接新增，另一組的成員需確認角色變更。成員列的 `Remove access` 可撤銷權限。Super Manager 可在此替其他 Owner 的 flow 授權，並於支援完成後手動撤權。
+
 Draft rows 跨所有 flows，顯示 user、name、revision、updated time，可 Resume 或 CAS Delete。正式 flow 刪除不刪草稿；target 不存在的草稿可另存。Reset 成功才清除草稿與列表。
 
 ProcessStepTemplate 既有 Edit、啟停、defaults、program、ports 順序與 JSON transfer 保留；停用 step 只禁止新增引用。Geometry 刪除保護正式 flow 與草稿的 catalog bindings。

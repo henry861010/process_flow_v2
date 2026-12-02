@@ -17,7 +17,10 @@ import {
 } from "lucide-react";
 
 import { ProcessStepEditDialog } from "@/components/process-step-edit/process-step-edit-dialog";
+import { FlowMembers } from "./flow-members";
 import { FieldReviewPanel } from "@/components/data-fields/field-review-panel";
+import { useApplicationUser } from "@/components/auth/application-session";
+import { SuperManagers } from "./super-managers";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -59,6 +62,7 @@ const emptyData: ManagementData = {
 };
 
 export default function ManagementPage() {
+  const user = useApplicationUser();
   const [data, setData] = React.useState<ManagementData>(emptyData);
   const [loading, setLoading] = React.useState(true);
   const [exporting, setExporting] = React.useState(false);
@@ -132,7 +136,7 @@ export default function ManagementPage() {
       setSuccess(`Deleted ${action.label} "${resource.name}" (${resource.id}).`);
     } catch (reason) {
       let message = reason instanceof Error ? reason.message : `Unable to delete ${action.label}.`;
-      if (reason instanceof ApiRequestError && (reason.status === 409 || reason.status === 404)) {
+      if (reason instanceof ApiRequestError && [403, 404, 409].includes(reason.status)) {
         try {
           setData(await loadManagementData());
           message += " Resources refreshed. Review the current data before trying Delete again.";
@@ -157,7 +161,7 @@ export default function ManagementPage() {
   async function handleDatabaseReset() {
     if (resourceBusy || deletionInProgressRef.current || stepTransferInProgressRef.current) return;
     setFixtureMenuOpen(false);
-    if (!window.confirm("Reset the database and restore the default POC data?")) return;
+    if (!window.confirm("Replace all flows and other fixture data with the default POC data?")) return;
     setResetting(true);
     setSuccess(null);
     try {
@@ -189,7 +193,7 @@ export default function ManagementPage() {
 
   async function handleZipReset(file: File) {
     if (resourceBusy || deletionInProgressRef.current || stepTransferInProgressRef.current) return;
-    if (!window.confirm(`Reset the database using ${file.name}? Current data will be replaced.`)) return;
+    if (!window.confirm(`Reset the database using ${file.name}? All flows and other fixture data will be replaced.`)) return;
     setImporting(true);
     setSuccess(null);
     try {
@@ -277,10 +281,12 @@ export default function ManagementPage() {
               <TabsTrigger value="geometries">Geometries</TabsTrigger>
               <TabsTrigger value="steps">Process steps</TabsTrigger>
               <TabsTrigger value="drafts">Drafts</TabsTrigger>
-              <TabsTrigger value="field-review">Field review</TabsTrigger>
+              {user?.isSuperManager && <TabsTrigger value="managers">Super managers</TabsTrigger>}
+              {user?.isSuperManager && <TabsTrigger value="field-review">Field review</TabsTrigger>}
             </TabsList>
           </div>
 
+          {user?.isSuperManager && <TabsContent value="managers"><SuperManagers currentUserId={user.userId} /></TabsContent>}
           <TabsContent value="field-review">
             <FieldReviewPanel onTemplateUpdated={(template) => setData((current) => ({ ...current,
               processStepTemplates: current.processStepTemplates.map((step) => step.id === template.id ? template : step),
@@ -292,9 +298,10 @@ export default function ManagementPage() {
                 <IdentityCell name={flow.name} id={flow.id} description={flow.description} />
                 <Cell>{flow.version}</Cell><Cell>{flow.owner}</Cell><Cell>{flow.revision}</Cell>
                 <td className="px-4 py-3 align-top"><div className="flex justify-end gap-2">
-                  <Button asChild size="sm" variant="outline"><Link href={`/flow-editor?flowId=${encodeURIComponent(flow.id)}`}>Edit</Link></Button>
-                  <DeleteButton name={flow.name} disabled={resourceBusy} deleting={deleting?.collection === "processFlows" && deleting.id === flow.id}
-                    onClick={() => void handleDelete({ collection: "processFlows", resource: flow })} />
+                  <Button asChild size="sm" variant="outline"><Link href={`/flow-editor?flowId=${encodeURIComponent(flow.id)}`}>{flow.canEdit === false ? "View" : "Edit"}</Link></Button>
+                  {flow.canManageMembers && <FlowMembers flow={flow} />}
+                  {flow.canDelete && <DeleteButton name={flow.name} disabled={resourceBusy} deleting={deleting?.collection === "processFlows" && deleting.id === flow.id}
+                    onClick={() => void handleDelete({ collection: "processFlows", resource: flow })} />}
                 </div></td>
               </tr>)}
             </ResourceTable>
@@ -406,7 +413,7 @@ export default function ManagementPage() {
                 {error}
               </p>
             ) : null}
-            <button
+            {user?.isSuperManager && <><button
               type="button"
               className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
               disabled={resourceBusy}
@@ -414,25 +421,26 @@ export default function ManagementPage() {
             >
               <Download className="h-4 w-4" />Export fixture
             </button>
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-              disabled={resourceBusy}
-              onClick={() => {
-                setFixtureMenuOpen(false);
-                fixtureFileRef.current?.click();
-              }}
-            >
-              <Upload className="h-4 w-4" />Reset from ZIP
-            </button>
-            <button
-              type="button"
-              className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
-              disabled={resourceBusy}
-              onClick={() => void handleDatabaseReset()}
-            >
-              <RotateCcw className="h-4 w-4" />Reset
-            </button>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm hover:bg-accent/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                disabled={resourceBusy}
+                onClick={() => {
+                  setFixtureMenuOpen(false);
+                  fixtureFileRef.current?.click();
+                }}
+              >
+                <Upload className="h-4 w-4" />Reset from ZIP
+              </button>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded px-3 py-2 text-left text-sm text-destructive hover:bg-destructive/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+                disabled={resourceBusy}
+                onClick={() => void handleDatabaseReset()}
+              >
+                <RotateCcw className="h-4 w-4" />Reset
+              </button>
+            </>}
             <div className="mt-1 border-t pt-1">
               <p className="px-3 py-2 text-xs font-medium text-muted-foreground">Process step templates</p>
               <p className="px-3 pb-2 text-xs text-muted-foreground">

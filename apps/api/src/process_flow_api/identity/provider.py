@@ -19,6 +19,7 @@ class VerifiedIdentity:
     issuer: str
     subject: str
     display_name: str | None = None
+    preferred_username: str | None = None
 
 
 class BrowserIdentityProvider(Protocol):
@@ -39,6 +40,7 @@ class RequestIdentityProvider(Protocol):
 class ApplicationIdentity:
     user_id: str
     display_name: str | None
+    preferred_username: str | None = None
 
     @classmethod
     def from_verified(cls, identity: VerifiedIdentity) -> ApplicationIdentity:
@@ -49,7 +51,8 @@ class ApplicationIdentity:
         # The pair is namespaced and unambiguous, even if either value includes delimiters.
         key = json.dumps([identity.issuer, identity.subject], ensure_ascii=True).encode("ascii")
         name = identity.display_name if isinstance(identity.display_name, str) else None
-        return cls(f"usr_{hashlib.sha256(key).hexdigest()}", name)
+        username = identity.preferred_username.strip() if isinstance(identity.preferred_username, str) else ""
+        return cls(f"usr_{hashlib.sha256(key).hexdigest()}", name, username or None)
 
 
 def get_current_user(request: Request) -> ApplicationIdentity | None:

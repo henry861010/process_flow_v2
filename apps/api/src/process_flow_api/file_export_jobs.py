@@ -103,6 +103,9 @@ class FileExportJob:
     message: str | None = None
     warning: str | None = None
     progress: FileExportProgress | None = None
+    actor: str | None = None
+    flow_id: str | None = None
+    private: bool = False
     cancel_requested: bool = False
     process: asyncio.subprocess.Process | None = field(default=None, repr=False)
     analytics_origin: JsonObject | None = field(default=None, repr=False)
@@ -174,6 +177,7 @@ class FileExportJobManager:
         self,
         *,
         client_id: str,
+        actor: str | None = None, flow_id: str | None = None, private: bool = False,
         kind: str,
         output_path: str,
         source_label: str | None,
@@ -246,6 +250,7 @@ class FileExportJobManager:
             raise
 
         job = FileExportJob(
+            actor=actor, flow_id=flow_id, private=private,
             job_id=job_id,
             client_id=normalized_client_id,
             kind=normalized_kind,
@@ -290,13 +295,14 @@ class FileExportJobManager:
         self,
         *,
         client_id: str,
+        actor: str | None = None, flow_id: str | None = None, private: bool = False,
         geometry_structure: JsonObject,
         mesh_control: JsonObject,
         output_path: str,
         source_label: str | None,
     ) -> JsonObject:
         return await self.create_file_export_job(
-            client_id=client_id,
+            client_id=client_id, actor=actor, flow_id=flow_id, private=private,
             kind="cdb",
             geometry_structure=geometry_structure,
             mesh_control=mesh_control,
@@ -304,17 +310,24 @@ class FileExportJobManager:
             source_label=source_label,
         )
 
-    async def dashboard_snapshot(self) -> JsonObject:
+    async def dashboard_snapshot(self, *, visible=None) -> JsonObject:
         """Return an atomic, allowlisted view of active exports across all clients."""
         async with self._lock:
             generated_at = _now()
             now_monotonic = time.monotonic()
             running: list[JsonObject] = []
             queued: list[JsonObject] = []
+            running_count = queued_count = 0
             for job in self._jobs.values():
                 if job.status not in {"queued", "running", "canceling"}:
                     continue
                 is_queued = job.status == "queued"
+                if is_queued:
+                    queued_count += 1
+                else:
+                    running_count += 1
+                if visible and not visible(job):
+                    continue
                 progress = job.progress
                 payload = {
                     "jobId": job.job_id,
@@ -323,7 +336,7 @@ class FileExportJobManager:
                     "status": job.status,
                     "createdAt": _iso(job.created_at),
                     "startedAt": _iso(job.started_at),
-                    "queuePosition": len(queued) + 1 if is_queued else None,
+                    "queuePosition": queued_count if is_queued else None,
                     "runElapsedSeconds": (
                         round(max(0, now_monotonic - job.started_monotonic), 3)
                         if not is_queued and job.started_monotonic is not None
@@ -347,18 +360,18 @@ class FileExportJobManager:
             return {
                 "generatedAt": _iso(generated_at),
                 "maxConcurrentJobs": self.max_concurrent_jobs,
-                "runningCount": len(running),
-                "queuedCount": len(queued),
+                "runningCount": running_count,
+                "queuedCount": queued_count,
                 "jobs": running + queued,
             }
 
-    async def list_jobs(self, *, client_id: str) -> list[JsonObject]:
+    async def list_jobs(self, *, client_id: str, visible=None) -> list[JsonObject]:
         normalized_client_id = _normalize_client_id(client_id)
         async with self._lock:
             jobs = []
             terminal_count = 0
             for job in sorted(self._jobs.values(), key=lambda job: job.created_at, reverse=True):
-                if job.client_id != normalized_client_id:
+                if job.client_id != normalized_client_id or (visible and not visible(job)):
                     continue
                 if job.status in TERMINAL_STATUSES:
                     terminal_count += 1
@@ -367,21 +380,21 @@ class FileExportJobManager:
                 jobs.append(job.public_payload(queue_position=self._queue_position_locked(job)))
         return jobs
 
-    async def get_job(self, *, job_id: str, client_id: str) -> JsonObject | None:
-        normalized_client_id = _normalize_client_id(client_id)
+    async def get_job(self, *, job_id: str, client_id: str | None, visible=None) -> JsonObject | None:
+        normalized_client_id = _normalize_client_id(client_id) if client_id is not None else None
         async with self._lock:
             job = self._jobs.get(job_id)
-            if job is None or job.client_id != normalized_client_id:
+            if job is None or (normalized_client_id is not None and job.client_id != normalized_client_id) or (visible and not visible(job)):
                 return None
             return job.public_payload(queue_position=self._queue_position_locked(job))
 
-    async def cancel_job(self, *, job_id: str, client_id: str) -> JsonObject | None:
+    async def cancel_job(self, *, job_id: str, client_id: str, visible=None) -> JsonObject | None:
         normalized_client_id = _normalize_client_id(client_id)
         process: asyncio.subprocess.Process | None = None
         payload: JsonObject | None = None
         async with self._lock:
             job = self._jobs.get(job_id)
-            if job is None or job.client_id != normalized_client_id:
+            if job is None or job.client_id != normalized_client_id or (visible and not visible(job)):
                 return None
             if job.status == "queued":
                 job.cancel_requested = True

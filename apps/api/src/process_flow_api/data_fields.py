@@ -11,6 +11,7 @@ from typing import Any
 from fastapi import APIRouter, Request
 
 from .models import DataFieldWrite, DataFieldAction, RecipeDataEdit, RecipeDataWrite
+from .ownership import authenticated_user
 from .repository import SQLiteStore, NotFoundError, ResourceConflictError, utc_now
 
 router = APIRouter(prefix="/api")
@@ -160,9 +161,24 @@ def review_field(store, template_id, field_id):
             "issueCount": sum(u["issue"] is not None for u in usages)}
 
 
-def write_field(store, template_id, body, field_id=None):
+def write_field(store, template_id, body, field_id=None, *, actor=None, flow_id=None, draft_id=None):
     with store._connection:
         store._connection.execute("BEGIN IMMEDIATE")
+        if actor is not None:
+            if flow_id and draft_id:
+                raise ValueError("Choose one source for the field proposal")
+            if flow_id:
+                store.access.require(flow_id, actor, "edit")
+                refs = store.get_process_flow(flow_id)["definition"]["stepRefs"]
+            elif draft_id:
+                store.access.require_draft(draft_id, actor)
+                refs = [node["stepRef"] for node in store.get_flow_draft(draft_id)["state"]["nodes"]
+                        if node["kind"] == "processStep"]
+            else:
+                store.access.require_manager(actor)
+                refs = None
+            if refs is not None and not any(ref["processStepTemplateId"] == template_id for ref in refs):
+                raise ValueError("The source does not use this step template")
         template = _template(store, template_id)
         if template.get("dataFieldsRevision", 1) != body.revision:
             raise ResourceConflictError("Fields changed. Refresh before saving.")
@@ -197,9 +213,11 @@ def _write_document(store, table, document):
             (document["revision"], json.dumps(document, allow_nan=False), document["id"]))
 
 
-def act_on_field(store, template_id, field_id, body, *, remove=False):
+def act_on_field(store, template_id, field_id, body, *, remove=False, actor=None):
     with store._connection:
         store._connection.execute("BEGIN IMMEDIATE")
+        if actor is not None:
+            store.access.require_manager(actor)
         review = review_field(store, template_id, field_id)
         if review["reviewToken"] != body.reviewToken:
             raise ResourceConflictError("The field or its usage changed. Refresh the review before continuing.")
@@ -227,10 +245,14 @@ def act_on_field(store, template_id, field_id, body, *, remove=False):
     return template
 
 
-def save_recipe_data(store, kind, document_id, step_id, recipe_id, body):
+def save_recipe_data(store, kind, document_id, step_id, recipe_id, body, actor=None):
     table = "process_flows" if kind == "flow" else "process_flow_drafts"
     with store._connection:
         store._connection.execute("BEGIN IMMEDIATE")
+        if actor is not None and kind == "flow":
+            store.access.require(document_id, actor, "edit")
+        elif actor is not None:
+            store.access.require_draft(document_id, actor)
         document = (store._required_flow if kind == "flow" else store._required_draft)(document_id, body.revision)
         match = next(((ref, recipe) for ref, recipe in recipes(document)
                       if ref["stepRefId"] == step_id and recipe["recipeId"] == recipe_id), None)
@@ -245,43 +267,67 @@ def save_recipe_data(store, kind, document_id, step_id, recipe_id, body):
     return document
 
 
+def public_review(store, template_id, field_id, actor):
+    review = review_field(store, template_id, field_id)
+    owned = {row[0] for row in store._connection.execute("SELECT draft_id FROM draft_owners WHERE user_id=?", (actor,))}
+    review["usages"] = [u for u in review["usages"] if u["kind"] == "flow" or u["id"] in owned]
+    return review
+
+
 @router.get("/data-field-reviews")
 async def list_reviews(request: Request):
     store = request.app.state.store
-    return [review_field(store, t["id"], f["id"]) for t in store.list_process_step_templates()
+    actor = authenticated_user(request).user_id
+    store.access.require_manager(actor)
+    return [public_review(store, t["id"], f["id"], actor) for t in store.list_process_step_templates()
             for f in template_fields(t)]
 
 
 @router.get("/process-step-templates/{template_id}/data-fields/{field_id}/review")
 async def get_review(request: Request, template_id: str, field_id: str):
-    return review_field(request.app.state.store, template_id, field_id)
+    actor = authenticated_user(request).user_id
+    request.app.state.store.access.require_manager(actor)
+    return public_review(request.app.state.store, template_id, field_id, actor)
 
 
 @router.post("/process-step-templates/{template_id}/data-fields", status_code=201)
-async def create_field(request: Request, template_id: str, body: DataFieldWrite):
-    return write_field(request.app.state.store, template_id, body)
+async def create_field(request: Request, template_id: str, body: DataFieldWrite, flowId: str | None = None, draftId: str | None = None):
+    actor = authenticated_user(request)
+    body.actor = actor.preferred_username or actor.user_id
+    return write_field(request.app.state.store, template_id, body, actor=actor.user_id, flow_id=flowId, draft_id=draftId)
 
 
 @router.put("/process-step-templates/{template_id}/data-fields/{field_id}")
 async def update_field(request: Request, template_id: str, field_id: str, body: DataFieldWrite):
-    return write_field(request.app.state.store, template_id, body, field_id)
+    actor = authenticated_user(request)
+    request.app.state.store.access.require_manager(actor.user_id)
+    body.actor = actor.preferred_username or actor.user_id
+    return write_field(request.app.state.store, template_id, body, field_id, actor=actor.user_id)
 
 
 @router.post("/process-step-templates/{template_id}/data-fields/{field_id}/approve")
 async def approve_field(request: Request, template_id: str, field_id: str, body: DataFieldAction):
-    return act_on_field(request.app.state.store, template_id, field_id, body)
+    actor = authenticated_user(request)
+    request.app.state.store.access.require_manager(actor.user_id)
+    body.actor = actor.preferred_username or actor.user_id
+    return act_on_field(request.app.state.store, template_id, field_id, body, actor=actor.user_id)
 
 
 @router.post("/process-step-templates/{template_id}/data-fields/{field_id}/remove")
 async def remove_field(request: Request, template_id: str, field_id: str, body: DataFieldAction):
-    return act_on_field(request.app.state.store, template_id, field_id, body, remove=True)
+    actor = authenticated_user(request)
+    request.app.state.store.access.require_manager(actor.user_id)
+    body.actor = actor.preferred_username or actor.user_id
+    return act_on_field(request.app.state.store, template_id, field_id, body, remove=True, actor=actor.user_id)
 
 
 @router.put("/process-flows/{document_id}/steps/{step_id}/recipes/{recipe_id}/data-values")
 async def update_flow_data(request: Request, document_id: str, step_id: str, recipe_id: str, body: RecipeDataWrite):
-    return save_recipe_data(request.app.state.store, "flow", document_id, step_id, recipe_id, body)
+    store = request.app.state.store
+    flow = save_recipe_data(store, "flow", document_id, step_id, recipe_id, body, authenticated_user(request).user_id)
+    return store.access.present(flow, authenticated_user(request).user_id)
 
 
 @router.put("/process-flow-drafts/{document_id}/steps/{step_id}/recipes/{recipe_id}/data-values")
 async def update_draft_data(request: Request, document_id: str, step_id: str, recipe_id: str, body: RecipeDataWrite):
-    return save_recipe_data(request.app.state.store, "draft", document_id, step_id, recipe_id, body)
+    return save_recipe_data(request.app.state.store, "draft", document_id, step_id, recipe_id, body, authenticated_user(request).user_id)

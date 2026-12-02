@@ -246,11 +246,12 @@ def test_authenticated_owner_and_export_original_owner(tmp_path):
             f"/api/export-jobs/{job_id}/cancel", json={"clientId": "not-an-actor"},
             headers={"Authorization": SECOND_TEST_AUTHORIZATION},
         )
-        assert cancelled.status_code == 200
+        assert cancelled.status_code == 404
+        assert client.post(f"/api/export-jobs/{job_id}/cancel", json={"clientId": "not-an-actor"}).status_code == 200
         events = rows(app, "usage_events", "event_name='export'")
         assert all(row["request_owner"] == TEST_USER_ID for row in events)
         requests = rows(app, "api_requests")
-        assert [row["request_owner"] for row in requests] == [TEST_USER_ID, SECOND_TEST_USER_ID]
+        assert [row["request_owner"] for row in requests] == [TEST_USER_ID, SECOND_TEST_USER_ID, TEST_USER_ID]
     app.state.store.close()
 
 

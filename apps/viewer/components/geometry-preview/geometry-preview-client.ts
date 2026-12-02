@@ -25,6 +25,8 @@ export type GeometryPreviewRequest = {
   sourceLabel?: string | null;
   flow?: FlowContent;
   flowId?: string;
+  sourceFlowId?: string;
+  sourceDraftId?: string;
   analyticsContext?: AnalyticsContext;
 };
 

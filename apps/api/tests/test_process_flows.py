@@ -662,7 +662,7 @@ class ProcessFlowTests(unittest.TestCase):
         self.assertEqual(updated.json()['state']['editingRecipeIds'], {'mold_cap': 'not-adopted'})
         self.assertEqual(self.client.put('/api/process-flow-drafts/' + draft['id'], json=body).status_code, 409)
         self.assertEqual(self.client.delete('/api/process-flow-drafts/' + draft['id'] + '?revision=1').status_code, 409)
-        listing = self.client.get('/api/process-flow-drafts?user=RD&search=Working').json()
+        listing = self.client.get('/api/process-flow-drafts?user=alice&search=Working').json()
         self.assertEqual(len(listing), 1); self.assertNotIn('state', listing[0])
 
     def test_draft_commit_is_atomic_for_create_and_revision_conflicts(self):

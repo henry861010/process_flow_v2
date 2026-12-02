@@ -90,6 +90,7 @@ type FileExportDialogProps = {
   geometryHash: string;
   geometryEntityJson: unknown;
   sourceLabel: string;
+  previewSessionId?: string;
   analyticsContext?: import("./geometry-preview-client").AnalyticsContext;
   onClose: () => void;
   onJobCreated: (job: FileExportJob) => void;
@@ -106,7 +107,7 @@ function FileExportDialogForm({
   geometryHash,
   geometryEntityJson,
   sourceLabel,
-  analyticsContext,
+  previewSessionId, analyticsContext,
   onClose,
   onJobCreated,
 }: FileExportDialogProps) {
@@ -289,7 +290,7 @@ function FileExportDialogForm({
           ? buildMeshControlConfiguration(globalElementSize, symmetry, controls, regionMeshing)
           : undefined;
       const job = await createFileExportJob({
-        analyticsContext,
+        previewSessionId, analyticsContext,
         clientId: getFileExportClientId(),
         kind,
         geometryStructure: kind === "json" ? undefined : geometryStructure,

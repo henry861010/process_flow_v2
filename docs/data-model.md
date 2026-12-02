@@ -15,7 +15,7 @@ source_of_truth:
 
 # Process Flow 資料模型
 
-本文件定義 persistence、API、compiler 與 viewer 共用的資料契約。ProcessFlow schema 為 3；FlowDraft schema 為 2；SQLite schema 為 17。這三個版本與使用者填寫的 `version`、防止覆寫的 `revision` 各自獨立。
+本文件定義 persistence、API、compiler 與 viewer 共用的資料契約。ProcessFlow schema 為 3；FlowDraft schema 為 2；SQLite schema 為 18。這三個版本與使用者填寫的 `version`、防止覆寫的 `revision` 各自獨立。
 
 ## 1. 範圍
 
@@ -32,6 +32,8 @@ Flow 自有完整拓樸與 configuration；不再拆成 flow template 和 flow i
 | GeometryDocument | 無 catalog ID 的 geometry 內容 | Generator／preview 的結果內容型別 |
 
 ## 3. Ownership
+
+新 flow 的 owner 由後端從已驗證身分指定，包含草稿發布與另存。個人歸屬以 ownerUserId 判斷，owner 顯示公司帳號。既有資料升級後由 Super Managers 共管。逐筆刪除須通過當下的歸屬與 revision 檢查。
 
 Flow 的 `definition` 與 `configuration` 屬於該 flow；修改既有 flow 只更新該 ID，不會傳播到其他 flow。StepRef 仍引用 ProcessStepTemplate；catalog binding 仍引用 GeometryEntity，並非複製 geometry catalog。
 
@@ -112,6 +114,11 @@ type ProcessFlow = {
   name: string;
   version: string;
   owner: string;
+  ownerKind: "user" | "super_managers";
+  ownerUserId?: string;
+  canDelete?: boolean; // API response only
+  canEdit?: boolean;
+  canManageMembers?: boolean;
   description: string;
   revision: number;
   origin?: { flowId: string; revision: number };
@@ -273,7 +280,8 @@ API 詳見 [Process Flow API](reference/process-flow-api.md)，SQLite 升級詳�
   "id": "flow_pnp_golden",
   "name": "PnP Golden Flow",
   "version": "V0.0.0",
-  "owner": "integration.platform",
+  "owner": "Super Managers",
+  "ownerKind": "super_managers",
   "description": "Golden PnP process configuration.",
   "schemaVersion": 3,
   "revision": 1,

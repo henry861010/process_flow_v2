@@ -23,11 +23,11 @@ Route: `/flow-editor`。`?flowId=<id>` 開啟編輯，`?draftId=<id>` 恢復草�
 
 ## Sources 與保存
 
-Start from… 提供 Flows／Drafts；flow 以 Use as starting point 載入完整 topology、geometry bindings、所有 recipe candidates 與採用狀態，建立尚未儲存的新 flow 分支，不補 defaults。此操作清除原儲存目標與網址的 flowId／draftId，顯示 Unsaved changes 並允許 Save Draft；來源的 ID 與載入時 revision 保存為 origin，而非繼承來源自身的 origin。名稱預填「來源名稱 (branch)」，相同 version 若重複則依序使用「來源名稱 (branch 2)」、「來源名稱 (branch 3)」；Version／Owner／Description 沿用，儲存前皆可修改。第一次 Save 才建立新 ID、revision 1，後續 Save 更新新 flow；來源內容與 revision 不變。名稱／版本衝突保留內容並提示修改，不轉為更新來源。
+Start from… 顯示於 Create Flow 與恢復草稿的編輯器，提供 Flows／Drafts。選擇 Use as starting point 會載入完整 topology、geometry bindings、所有 recipe candidates 與採用狀態，建立尚未儲存的新 flow 分支。從草稿切換時會清除網址中的 `draftId`，原草稿仍保留。分支顯示 Unsaved changes 並允許 Save Draft，origin 記錄直接來源的 ID 與載入時 revision。名稱預填「來源名稱 (branch)」，相同 version 若重複則依序使用「來源名稱 (branch 2)」、「來源名稱 (branch 3)」。第一次正式儲存建立新 ID、revision 1，後續使用 Update flow… 更新分支。名稱／版本衝突時保留內容並提示修改。
 
 Drafts 分頁維持 Resume；切換來源前須確認放棄未儲存內容。切換時只解除原草稿連結，不刪除該草稿；新分支可另存草稿、恢復後正式建立。直接使用 flowId 開啟或衝突後 Reload 仍編輯該 flow。新增 flow 預設從空畫布開始。正式 flow 不保存畫布座標；draft 保存 nodes、edges、viewport 和完整 configuration。舊 draft 的 `editingRecipeIds` 仍可讀取，但不控制 recipe 列表。
 
-未正式建立的 flow 可 Save Draft；草稿儲存後狀態列顯示 Draft saved · Flow not yet created。第一次使用 Save flow… 建立正式 flow 並刪除草稿。已建立的 flow 使用 Save flow… 更新原 ID，不顯示 Save Draft。Save Draft 反覆使用同一草稿 ID，網址保存 `draftId`；正式儲存後網址改為 `flowId`。Name／Version／Owner／Description 在保存視窗編輯。拓樸不完整或已提供值無效時禁止正式保存；此時只有新 flow 可存草稿。Geometry／required recipe 尚未完成只阻擋相應預覽和執行。
+未正式建立的 flow 可 Save Draft；草稿儲存後狀態列顯示 Draft saved · Flow not yet created。第一次使用 Save flow… 建立正式 flow 並刪除草稿。正式儲存後網址改為 `flowId`，頁首切換成 Update flow…，新建專用的 Start from… 和 Save Draft 隨即隱藏。直接開啟既有 flow 同樣使用 Update flow… 更新原 ID，視窗標題與確認按鈕都顯示 Update flow。Save Draft 反覆使用同一草稿 ID，網址保存 `draftId`。Name／Version／Description 在保存視窗編輯，Owner 由系統提供。拓樸不完整或已提供值無效時禁止正式保存；此時只有新 flow 可存草稿。Geometry／required recipe 尚未完成只阻擋相應預覽和執行。
 
 409 保留全部編輯內容，既有 flow 可取消或確認 Reload 重新載入正式版本。草稿 commit 失敗不刪草稿；舊的既有-flow 草稿在資料庫遷移時刪除，其舊連結顯示 Draft unavailable，不進入空白編輯器。
 
@@ -93,7 +93,7 @@ Candidate recipes 右上角的玫瑰紅 Add data field 按鈕會開啟單一欄�
 
 採集欄位均為選填，清空移除 key，0／false 保留。Proposed 的型別或範圍問題顯示在欄位旁，仍可保留原值。正式欄位不合法時需修正才能套用修改。欄位被移除時，需明確放棄該值後才能套用。
 
-Apply changes 將採集值一起保留在 flow 的編輯狀態。Save flow 或 Save Draft 成功後，採集值才會出現在審核頁。如果欄位規格在這次儲存前又變更，回到提示中的 recipe，確認最新規格並套用修改後再存。編輯狀態會保留。
+Apply changes 將採集值一起保留在 flow 的編輯狀態。依目前模式使用 Save flow…、Save Draft 或 Update flow…，儲存成功後採集值才會出現在審核頁。如果欄位規格在這次儲存前又變更，回到提示中的 recipe，確認最新規格並套用修改後再存。編輯狀態會保留。
 
 Active recipe 摘要顯示所有待核准欄位與已填值的正式欄位。待核准欄位的名稱旁顯示 `Proposed`，未填值時顯示 `Not set`。這些欄位不參與 geometry 預覽／執行。管理介面連結可使用 `stepRefId`／`recipeId` 配合 `flowId` 或 `draftId` 直接開啟 recipe，開啟本身不產生未儲存修改。
 
@@ -121,14 +121,14 @@ Apply changes 將名稱、計算參數與採集值寫回目前 flow 的編輯狀
 | UI-FLOW-001 | 建立合法拓樸；未完成 geometry／recipe 可正式存，未完成接線只能存 draft |
 | UI-FLOW-002 | 由 Edit recipe 進入清單並建立兩組候選；在同一視窗開啟編輯、取消／儲存後返回清單，再回總覽由選單採用；刪除已採用者改採相鄰候選，刪除最後一個後為 null |
 | UI-FLOW-003 | 保存／重載保留全部候選、選擇與 bindings，讀取不補 defaults |
-| UI-FLOW-004 | 直接編輯既有 flow 後 Save 保留原 ID、遞增 revision，不顯示 Save Draft；Start from 改為尚未儲存的新分支 |
+| UI-FLOW-004 | 既有 flow 使用 Update flow…，更新保留原 ID 並遞增 revision。Start from… 和 Save Draft 僅顯示於新建與草稿編輯器 |
 | UI-FLOW-005 | 新 flow 保存／恢復 draft 保留同一 ID、positions、viewport、候選與採用狀態；正式 Save 刪除草稿，舊 `editingRecipeIds` 可讀取 |
 | UI-FLOW-006 | 模擬其他 client 更新；409 不丟內容，可取消或確認 reload；舊 `copy=1` 顯示編輯原 flow 提示 |
 | UI-FLOW-007 | Input／上游 preview、JSON／CDB 匯出使用採用設定 |
 | UI-FLOW-008 | Dialog focus、Escape、Tab、candidate labels 與鍵盤刪 node 正確 |
 | UI-FLOW-009 | 已套用 placements 只顯示 graph；recipe 編輯視窗保留 placement 清單，空值／無效值顯示正確且 mobile 無水平溢出 |
 | UI-FLOW-010 | RDL 與任意 `fieldGroupArray` 以 schema 驅動的表格摘要顯示，保留列序、編號、單位、0／False；nested group、array、placements 正確，缺值／空值／不合法結構不回退 JSON；切換採用 recipe 後摘要同步更新，窄視窗只在表格內水平捲動 |
-| UI-FLOW-011 | Start from 複製完整內容並預填不重複分支名稱，未修改也能 Save 成新 ID／revision 1；後續 Save 僅更新分支，origin 記錄直接來源且來源不變；Save Draft／Resume／commit 保留 origin，取消切換與載入／儲存失敗保留內容，原草稿不被刪除 |
+| UI-FLOW-011 | Start from… 複製完整內容並預填不重複分支名稱，未修改也能用 Save flow… 建立新 ID／revision 1；後續以 Update flow… 更新分支，origin 記錄直接來源且來源不變；Save Draft／Resume／commit 保留 origin，取消切換與載入／儲存失敗保留內容，原草稿不被刪除 |
 | UI-FLOW-012 | 在長 flow 尾端平移／縮放後，點擊或鍵盤新增 geometry、step 及 generator 新 geometry 出現在中央畫布中心附近，保持 viewport；連續新增避讓，無可用候選時回退中心；拖曳依落點且只新增一個，停用項目不可新增；bindings、預設 recipe、選取狀態與 draft 恢復正確 |
 | UI-FLOW-013 | 同一 generator 只顯示一個名稱入口；續編保留保存版本與參數（含 0／False）；其他來源使用 defaults，catalog 搜尋／分類正常；取消選來源保留編輯草稿，取消後延遲回應不得替換草稿 |
 | UI-FLOW-014 | 雙擊 generator input 直接顯示參數與工程預覽，即使 resolved geometry 失敗也可續編；catalog 顯示唯讀資訊與 Preview，未設定直接選來源；單擊接線維持 |

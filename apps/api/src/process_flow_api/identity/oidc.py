@@ -153,6 +153,7 @@ class OidcProvider:
         return VerifiedIdentity(
             issuer=self.issuer,
             subject=subject,
+            preferred_username=claims.get("preferred_username"),
             display_name=name if isinstance(name, str) else None,
         )
 

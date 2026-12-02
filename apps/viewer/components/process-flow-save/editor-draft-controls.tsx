@@ -35,9 +35,9 @@ function editorSnapshot(state: State) {
   };
 }
 
-export function useEditorDrafts({ target, origin, state, enabled, saveDisabled, busy: parentBusy, modern = false,
+export function useEditorDrafts({ target, origin, state, enabled, account, saveDisabled, busy: parentBusy, modern = false,
   recipeDataEdits, onLoad, onSaved }: {
-  target?: FlowOrigin; origin?: FlowOrigin; state: State; enabled: boolean;
+  account?: string; target?: FlowOrigin; origin?: FlowOrigin; state: State; enabled: boolean;
   saveDisabled?: boolean; busy?: boolean; modern?: boolean; onLoad: (draft: FlowDraft) => State;
   recipeDataEdits?: RecipeDataEdit[];
   onSaved?: (draft: FlowDraft, savedDataEdits: RecipeDataEdit[]) => void;
@@ -145,7 +145,7 @@ export function useEditorDrafts({ target, origin, state, enabled, saveDisabled, 
 
   async function save(identityOverride?: { user: string; name: string }) {
     if (!enabled || target || saveDisabled || busy || operationRef.current) return;
-    const identityValues = identityOverride ?? { user, name };
+    const identityValues = { user: account ?? identityOverride?.user ?? user, name: identityOverride?.name ?? name };
     if (!identityValues.user.trim() || !identityValues.name.trim()) { setError("User and draft name are required."); return; }
     const captured = structuredClone(stateRef.current);
     operationRef.current = true; setOperation("save"); setError(null);
@@ -242,7 +242,7 @@ export function useEditorDrafts({ target, origin, state, enabled, saveDisabled, 
   const pickerContent = <>
     <form className="flex shrink-0 flex-wrap items-end gap-2 border-b px-5 py-4" onSubmit={(event) => { event.preventDefault(); void refresh(); }}>
       <label className="min-w-[140px] flex-1 space-y-1 text-xs font-medium">Search<input data-autofocus className={inputClass} placeholder="Name or user" value={search} disabled={busy} onChange={(event) => setSearch(event.target.value)} /></label>
-      <label className="w-36 space-y-1 text-xs font-medium">User<input className={inputClass} placeholder="All users" value={userFilter} disabled={busy} onChange={(event) => setUserFilter(event.target.value)} /></label>
+      <label className="w-36 space-y-1 text-xs font-medium">User<input className={inputClass} placeholder="Account" value={userFilter} disabled={busy} onChange={(event) => setUserFilter(event.target.value)} /></label>
       <Button type="submit" variant="outline" disabled={loading || busy}>Search</Button>
     </form>
     <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-5">
@@ -267,7 +267,7 @@ export function useEditorDrafts({ target, origin, state, enabled, saveDisabled, 
         <div className="space-y-4 p-5">
           <p className="text-sm text-muted-foreground">Preserve your complete editing progress, including geometry bindings, parameters and graph layout.</p>
           <label className="block space-y-1 text-sm">Draft name<input data-autofocus required className={inputClass} value={name} disabled={busy} onChange={(event) => setName(event.target.value)} /></label>
-          <label className="block space-y-1 text-sm">User<input required className={inputClass} value={user} disabled={busy} onChange={(event) => setUser(event.target.value)} /></label>
+          <label className="block space-y-1 text-sm">User<input required className={inputClass} value={account ?? user} readOnly={Boolean(account)} disabled={busy} onChange={(event) => setUser(event.target.value)} /></label>
           {error ? <p role="alert" className="text-sm text-destructive">{error}</p> : null}
         </div>
         <footer className="flex flex-wrap justify-end gap-2 border-t px-5 py-3">

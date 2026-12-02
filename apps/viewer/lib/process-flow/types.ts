@@ -180,9 +180,10 @@ export type FlowOrigin = { flowId: string; revision: number };
 export type FlowContent = { definition: FlowDefinition; configuration: FlowConfiguration };
 export type ProcessFlow = FlowContent & {
   schemaVersion: 3; id: string; name: string; version: string; owner: string;
+  canDelete?: boolean; canEdit?: boolean; canManageMembers?: boolean; ownerKind?: "user" | "super_managers"; ownerUserId?: string;
   description: string; revision: number; origin?: FlowOrigin;
 };
-export type ProcessFlowCreate = Omit<ProcessFlow, "id" | "revision"> & { recipeDataEdits?: RecipeDataEdit[] };
+export type ProcessFlowCreate = Omit<ProcessFlow, "id" | "revision" | "owner" | "ownerKind" | "ownerUserId" | "canDelete" | "canEdit" | "canManageMembers"> & { owner?: string; recipeDataEdits?: RecipeDataEdit[] };
 export type ProcessFlowUpdate = ProcessFlowCreate & { revision: number };
 
 export type CatalogGeometryBinding = {

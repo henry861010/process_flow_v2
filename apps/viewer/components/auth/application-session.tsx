@@ -20,6 +20,10 @@ type SessionState =
 
 const SessionContext = React.createContext<{ user: ApplicationUser; onSignedOut: () => void } | null>(null);
 
+export function useApplicationUser() {
+  return React.useContext(SessionContext)?.user;
+}
+
 export function ApplicationSession({ children }: { children: React.ReactNode }) {
   const [session, setSession] = React.useState<SessionState>({ status: "loading" });
   const [attempt, setAttempt] = React.useState(0);

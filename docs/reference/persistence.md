@@ -15,7 +15,7 @@ source_of_truth:
 
 # SQLite Persistence
 
-業務 schema version 為 **17**。Canonical camelCase JSON 存在 payload column，查詢欄位另存並同步更新。
+業務 schema version 為 **19**。Canonical camelCase JSON 存在 payload column，查詢欄位另存並同步更新。
 
 | Table | 主要欄位與約束 |
 | --- | --- |
@@ -23,9 +23,15 @@ source_of_truth:
 | geometries | 既有 catalog ID、metadata、payload |
 | process_flows | id、name、version、owner、revision、payload；全域 UNIQUE(name, version) |
 | process_flow_drafts | id、user、name、revision、created_at、updated_at、payload |
+| application_users | user_id 主鍵、最近驗證的公司帳號 |
+| super_managers | 成員的 user_id 主鍵 |
+| flow_access_grants | flow_id、subject_type、subject_id 複合主鍵，role 為 viewer 或 editor |
+| draft_owners | draft_id 主鍵、已驗證 user_id |
 | schema_metadata | databaseSchemaVersion、analyticsDatasetId |
 
 ## 交易與並行修改
+
+個人 flow 的歸屬記於 payload 的 ownerKind、ownerUserId，顯示帳號可從 application_users 更新。共管 flow 依現任 super manager 名單判斷刪除權。授權與 revision 檢查在刪除交易中進行。
 
 Flow create revision=1；update/delete 要求呼叫端 revision。更新 SQL 在交易內檢查現況並遞增 revision。Origin 更新時保留舊值，沒有來源外鍵。既有 origin 歷史資料不在此次清理範圍。
 
@@ -37,12 +43,12 @@ Geometry 刪除檢查所有 flows 與 drafts 的 catalog bindings，引用中回
 
 對 schema 8–13 執行既有格式轉換；對 schema 14 執行草稿清理。拒絕未知、未標記的既有資料庫及已捨棄的 schema 15；**不自動 reset**。
 
-1. 先使用 SQLite backup API 建立同目錄 `.pre-v17-<uuid>.bak` 一致性備份，包含 WAL 中已提交資料。
+1. 先使用 SQLite backup API 建立同目錄 `.pre-v19-<uuid>.bak` 一致性備份，包含 WAL 中已提交資料。
 2. Schema 8–13 在 `BEGIN IMMEDIATE` transaction 中讀取、轉換、驗證全部正式資料與草稿。
 3. Schema 8–13 驗證跨舊集合 ID 與 (name, version) 唯一性、必要 template 引用、參數與 embedded geometry。失敗報告來源，原資料和 marker 保持不變。
-4. Schema 8–13 寫入新 tables、驗證內容、刪除舊 flow/draft/workspace tables，更新 marker=17。
-5. Schema 14 在單一交易中刪除 payload 中 `target` 非 null 的草稿，移除其餘草稿的 null `target`，並更新 marker=17；包含指向已刪 flow 的草稿。保留正式 flows、其餘草稿、step、geometry 與 analyticsDatasetId；失敗回滾資料與 marker。
-6. Schema 16 只備份並升級 marker=17，不改寫 payload；再次啟動 schema 17 不重複轉換或清理。
+4. Schema 8–13 寫入新 tables、驗證內容、刪除舊 flow/draft/workspace tables。
+5. Schema 14 在單一交易中刪除 payload 中 `target` 非 null 的草稿，移除其餘草稿的 null `target`；包含指向已刪 flow 的草稿。保留正式 flows、其餘草稿、step、geometry 與 analyticsDatasetId；失敗回滾資料與 marker。
+6. 18 以前支援的舊版本將既有正式 flow 設為 super manager 共管，保留 revision，並在同一交易更新 marker=19。從 18 升級保留所有既有歸屬並封存沒有驗證歸屬的草稿。
 
 ## 轉換規則
 
@@ -55,6 +61,8 @@ Geometry 刪除檢查所有 flows 與 drafts 的 catalog bindings，引用中回
 ## Fixtures 與 ZIP
 
 僅接受三檔：`process-step-templates.json`、`process-flows.json`、`geometries.json`。全部先驗證再 reset；舊四檔 ZIP 拒絕。Export 保留 flow ID、revision、origin、全部候選與選擇。草稿與 analytics 不包含在 fixture ZIP。
+
+只有 super manager 可匯出、重設或從 ZIP 還原。新版 ZIP 的 flow schemaVersion 5 保存歸屬及逐 flow 授權，舊版 4 僅保存歸屬，舊版 3 還原為共管，管理者名單與已知帳號不隨 ZIP 取代。
 
 Reset／ZIP import 仍為明確破壞性操作，會清空草稿並更新 dataset UUID；一般啟動與 migration 不改 dataset 身分。Analytics DB 的獨立 schema 升為 3，保留全部歷史事件與舊歸因欄位。
 

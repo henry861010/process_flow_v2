@@ -12,18 +12,19 @@ export function SaveInformationDialog({ hasTarget, metadata, onChange,
   blockingIssues: string[]; configurationIssues: string[]; error: string | null; conflict: boolean;
   submitting: boolean; onReload: () => void; onClose: () => void; onSubmit: () => void;
 }) {
-  const invalid = !metadata.name.trim() || !metadata.version.trim() || !metadata.owner.trim();
-  return <EditorDialog title="Save flow" description="Save the topology, geometry bindings and every recipe candidate."
+  const invalid = !metadata.name.trim() || !metadata.version.trim();
+  const actionLabel = hasTarget ? "Update flow" : "Create flow";
+  return <EditorDialog title={hasTarget ? actionLabel : "Save flow"} description="Save the topology, geometry bindings and every recipe candidate."
     busy={submitting} onClose={onClose} footer={<>
       {conflict && hasTarget ? <Button variant="outline" onClick={onReload} disabled={submitting}>Reload saved flow</Button> : null}
       <Button variant="outline" disabled={submitting} onClick={onClose}>Cancel</Button>
       <Button disabled={submitting || invalid || blockingIssues.length > 0} onClick={onSubmit}>
-        {submitting ? "Saving…" : hasTarget ? "Update flow" : "Create flow"}
+        {submitting ? "Saving…" : actionLabel}
       </Button></>}>
     <div className="space-y-4 overflow-y-auto p-5">
       {(["name", "version", "owner", "description"] as const).map((key) => <label key={key} className="block text-sm font-medium">
-        <span className="capitalize">{key}</span>{key !== "description" ? " *" : ""}
-        {key === "description" ? <textarea className="mt-1 min-h-20 w-full rounded-md border bg-white p-2" value={metadata[key]} disabled={submitting} onChange={(e) => onChange({ [key]: e.target.value })} /> :
+        <span className="capitalize">{key}</span>{key === "name" || key === "version" ? " *" : ""}
+        {key === "owner" ? <input readOnly className="mt-1 block h-9 w-full rounded-md border bg-muted px-3" value={metadata.owner || "Company account unavailable"} /> : key === "description" ? <textarea className="mt-1 min-h-20 w-full rounded-md border bg-white p-2" value={metadata[key]} disabled={submitting} onChange={(e) => onChange({ [key]: e.target.value })} /> :
           <input className="mt-1 h-9 w-full rounded-md border bg-white px-3" value={metadata[key]} disabled={submitting} onChange={(e) => onChange({ [key]: e.target.value })} />}
       </label>)}
       {blockingIssues.length ? <ul role="alert" className="list-disc pl-5 text-sm text-destructive">{blockingIssues.map((issue) => <li key={issue}>{issue}</li>)}</ul> : null}

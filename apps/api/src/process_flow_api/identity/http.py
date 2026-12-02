@@ -66,6 +66,8 @@ class IdentityMiddleware:
                 await _error("Request origin is not allowed", 403)(scope, receive, send)
                 return
             _set_identity(request, identity)
+            if self.service.settings.flow == "request":
+                request.app.state.store.access.remember(identity)
 
         async def private_send(message):
             if message["type"] == "http.response.start":
@@ -95,6 +97,8 @@ def identity_router(service: IdentityService) -> APIRouter:
             return _error("Authentication required", 401)
         payload = {
             "userId": identity.user_id,
+            "preferredUsername": identity.preferred_username,
+            "isSuperManager": request.app.state.store.access.is_manager(identity.user_id),
             "displayName": identity.display_name,
             "canSignOut": service.settings.flow == "session",
         }
@@ -135,6 +139,7 @@ def identity_router(service: IdentityService) -> APIRouter:
             service.clear_login_cookie(failed)
             return failed
         response = RedirectResponse(service.settings.viewer_origin + return_to, status_code=303)
+        request.app.state.store.access.remember(identity)
         service.set_session(request, response, identity)
         _set_identity(request, identity)
         return response

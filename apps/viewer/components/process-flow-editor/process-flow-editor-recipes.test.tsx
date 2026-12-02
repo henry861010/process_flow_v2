@@ -42,6 +42,7 @@ const close = vi.fn();
 function Editor({ recipeCandidates = recipes, selectedRecipeId = "r1", ...props }: Partial<StepConfiguration> & Partial<DialogProps>) {
   const [configuration, setConfiguration] = React.useState({ recipeCandidates, selectedRecipeId });
   return <StepEditorDialog stepRef={stepRef} template={template} topologyLocked={false} configuration={configuration}
+    saveLabel="Save flow…"
     onClose={close} onStepLabelChange={() => {}} onPreviewStep={() => {}} onDelete={() => {}} stepPreviewAvailability={{ ok: true }}
     onStepConfigurationChange={(...args) => { update(...args); setConfiguration(args[0]); }} {...props} />;
 }
@@ -285,7 +286,7 @@ describe("process step recipe presentation", () => {
 
 describe("recipe navigation in the step dialog", () => {
   it("slides between views and restores focus after discarding or applying changes", async () => {
-    await render();
+    await render({ saveLabel: "Update flow…" });
     const dialog = host.querySelector('[role="dialog"]')!;
     const header = dialog.querySelector("header");
     await click("Edit recipe");
@@ -298,7 +299,7 @@ describe("recipe navigation in the step dialog", () => {
     expect(host.querySelectorAll('[role="dialog"]')).toHaveLength(1);
     expect(dialog.querySelector("header")).toBe(header);
     expect(document.activeElement).toBe(recipeName());
-    expect(host.textContent).toContain("Apply changes, then choose Save flow… to write them to the database.");
+    expect(host.textContent).toContain("Apply changes, then choose Update flow… to write them to the database.");
     await rename("Unsaved");
     await click("Cancel");
     expect(update).not.toHaveBeenCalled();

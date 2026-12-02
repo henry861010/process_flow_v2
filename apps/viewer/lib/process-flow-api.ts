@@ -69,6 +69,8 @@ export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> 
 export type ApplicationUser = {
   userId: string;
   displayName: string | null;
+  preferredUsername: string | null;
+  isSuperManager: boolean;
   canSignOut: boolean;
 };
 
@@ -84,6 +86,8 @@ export async function loadApplicationUser(signal: AbortSignal): Promise<Applicat
   return {
     userId: user.userId,
     displayName: typeof user.displayName === "string" ? user.displayName : null,
+    preferredUsername: typeof user.preferredUsername === "string" ? user.preferredUsername : null,
+    isSuperManager: user.isSuperManager === true,
     canSignOut: user.canSignOut,
   };
 }

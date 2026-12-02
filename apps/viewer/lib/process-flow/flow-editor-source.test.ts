@@ -16,7 +16,7 @@ describe("flow branch snapshots", () => {
     const branch = createFlowBranch(flow, [flow]);
     expect(branch).toEqual({
       schemaVersion: 3, name: `${flow.name} (branch)`, version: flow.version,
-      owner: flow.owner, description: flow.description,
+      description: flow.description,
       definition: flow.definition, configuration: flow.configuration,
       origin: { flowId: flow.id, revision: flow.revision },
     });

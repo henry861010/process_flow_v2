@@ -8,8 +8,9 @@ import { ApiRequestError } from "@/lib/process-flow-api";
 import type { DataFieldSpec, ProcessStepTemplate } from "@/lib/process-flow/types";
 import { DataFieldForm } from "./data-field-form";
 
-export function AddRecipeDataFieldDialog({ templateId, returnFocus, onClose, onAdded }: {
+export function AddRecipeDataFieldDialog({ templateId, source, returnFocus, onClose, onAdded }: {
   templateId: string;
+  source?: { flowId: string } | { draftId: string };
   returnFocus: React.RefObject<HTMLButtonElement>;
   onClose: () => void;
   onAdded: (template: ProcessStepTemplate) => void;
@@ -45,7 +46,9 @@ export function AddRecipeDataFieldDialog({ templateId, returnFocus, onClose, onA
     savingRef.current = true;
     setSaving(true);
     try {
-      const next = await writeDataField(templateId, spec, template.dataFieldsRevision ?? 1, actor);
+      const revision = template.dataFieldsRevision ?? 1;
+      const next = source ? await writeDataField(templateId, spec, revision, actor, undefined, source)
+        : await writeDataField(templateId, spec, revision, actor);
       onAdded(next);
     } catch (error) {
       if (error instanceof ApiRequestError && error.status === 409) {

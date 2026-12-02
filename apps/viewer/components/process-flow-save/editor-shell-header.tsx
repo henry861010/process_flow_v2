@@ -21,6 +21,7 @@ export function EditorShellHeader({
   subtitle,
   busy,
   sourceDisabled,
+  saveLabel,
   saveDisabled,
   draftControl,
   onHome,
@@ -31,10 +32,11 @@ export function EditorShellHeader({
   subtitle: string;
   busy: boolean;
   sourceDisabled: boolean;
+  saveLabel: string;
   saveDisabled: boolean;
   draftControl: React.ReactNode;
   onHome: () => void;
-  onStartFrom: () => void;
+  onStartFrom?: () => void;
   onSave: () => void;
 }) {
   const Icon = Workflow;
@@ -56,20 +58,24 @@ export function EditorShellHeader({
             </h1>
             <p className="mt-0.5 truncate text-xs text-muted-foreground" title={subtitle}>{subtitle}</p>
           </div>
-          <Button type="button" variant="secondary" className="hidden shrink-0 hover:bg-muted sm:inline-flex"
-            disabled={sourceDisabled} onClick={onStartFrom}>
-            <FolderOpen />Start from…
-          </Button>
+          {onStartFrom && (
+            <Button type="button" variant="secondary" className="hidden shrink-0 hover:bg-muted sm:inline-flex"
+              disabled={sourceDisabled} onClick={onStartFrom}>
+              <FolderOpen />Start from…
+            </Button>
+          )}
         </div>
         <div className="flex w-full flex-wrap items-center justify-between gap-2 sm:w-auto sm:justify-end">
-          <Button type="button" variant="secondary" className="px-3 hover:bg-muted sm:hidden"
-            disabled={sourceDisabled} onClick={onStartFrom}>
-            Start from…
-          </Button>
+          {onStartFrom && (
+            <Button type="button" variant="secondary" className="px-3 hover:bg-muted sm:hidden"
+              disabled={sourceDisabled} onClick={onStartFrom}>
+              Start from…
+            </Button>
+          )}
           <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
             {draftControl}
             <Button type="button" className="px-3 sm:px-4" disabled={saveDisabled} onClick={onSave}>
-              <Save className="hidden sm:block" />Save flow…
+              <Save className="hidden sm:block" />{saveLabel}
             </Button>
           </div>
         </div>

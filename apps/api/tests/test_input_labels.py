@@ -86,7 +86,7 @@ class InputLabelTests(unittest.TestCase):
         saved = result.json()
         fixtures = {**self.bootstrap, "processFlows": [saved]}
         restored = load_fixture_archive(build_fixture_archive(fixtures))
-        self.assertEqual(restored["processFlows"][0], saved)
+        self.assertEqual(restored["processFlows"][0], {key: value for key, value in saved.items() if key not in ("canDelete", "canManageMembers", "canEdit")})
 
     def test_preview_uses_custom_or_generator_label_without_changing_geometry(self):
         input_id = self.flow["definition"]["flowInputs"][0]["flowInputId"]

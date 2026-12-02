@@ -9,12 +9,15 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from fastapi import HTTPException
+
+from .ownership import FlowAccess, SHARED_OWNER
 from .models import ProcessStepTemplate, RecipeDataEdit
 from .flow_parameters import normalize_flow_parameter_values
 from .step_template_transfer import locked_process_step_template
 
 JsonObject = dict[str, Any]
-DATABASE_SCHEMA_VERSION = "17"
+DATABASE_SCHEMA_VERSION = "19"
 
 
 class DuplicateItemError(ValueError):
@@ -40,6 +43,8 @@ class SQLiteStore:
             self.db_path.parent.mkdir(parents=True, exist_ok=True)
         self._connection = sqlite3.connect(str(self.db_path), check_same_thread=False)
         self._connection.row_factory = sqlite3.Row
+        self._connection.execute("PRAGMA foreign_keys=ON")
+        self.access = FlowAccess(self._connection)
         try:
             self.initialize()
         except Exception:
@@ -55,6 +60,7 @@ class SQLiteStore:
             with self._connection:
                 self._connection.execute("BEGIN IMMEDIATE")
                 self._create_tables()
+                self.access.create_tables()
                 self._set_schema_version()
         else:
             row = self._connection.execute(
@@ -62,8 +68,8 @@ class SQLiteStore:
             ).fetchone() if "schema_metadata" in tables else None
             version = row[0] if row else None
             if version != DATABASE_SCHEMA_VERSION:
-                if version == "16":
-                    self._migrate_data_fields()
+                if version in ("16", "17", "18"):
+                    self._migrate_flow_ownership()
                 elif version == "14":
                     self._migrate_draft_policy()
                 elif version in {"8", "9", "10", "11", "12", "13"}:
@@ -96,34 +102,48 @@ class SQLiteStore:
         for statement in statements:
             self._connection.execute(statement)
 
+    def _install_ownership(self) -> None:
+        self.access.create_tables()
+        self._connection.execute(
+            "UPDATE process_flows SET owner=?, payload=json_set(json_remove(payload, '$.ownerUserId'), "
+            "'$.ownerKind','super_managers','$.owner',?)", (SHARED_OWNER["owner"], SHARED_OWNER["owner"]))
+
     def _set_schema_version(self) -> None:
         self._connection.execute(
             "INSERT INTO schema_metadata(key,value) VALUES ('databaseSchemaVersion', ?) "
             "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (DATABASE_SCHEMA_VERSION,),
         )
 
-    def _migrate_data_fields(self) -> None:
-        # New JSON properties have read defaults; never backfill recipe values.
-        if self.db_path != Path(":memory:"):
-            backup_path = self.db_path.with_name(f"{self.db_path.name}.pre-v17-{uuid.uuid4().hex}.bak")
-            with sqlite3.connect(backup_path) as backup:
-                self._connection.backup(backup)
-            self.migration_backup_path = backup_path
+    def _backup_for_upgrade(self) -> None:
+        if self.db_path == Path(":memory:"):
+            return
+        path = self.db_path.with_name(f"{self.db_path.name}.pre-v{DATABASE_SCHEMA_VERSION}-{uuid.uuid4().hex}.bak")
+        backup = sqlite3.connect(path)
+        try:
+            self._connection.backup(backup)
+        finally:
+            backup.close()
+        self.migration_backup_path = path
+
+    def _migrate_flow_ownership(self) -> None:
+        self._backup_for_upgrade()
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
+            # A concurrent startup may already have finished the upgrade.
+            version = self._connection.execute(
+                "SELECT value FROM schema_metadata WHERE key='databaseSchemaVersion'").fetchone()[0]
+            if version == DATABASE_SCHEMA_VERSION:
+                return
+            if version == "18":
+                self.access.create_tables()
+            else:
+                self._install_ownership()
             self._set_schema_version()
 
     def _migrate(self, version: int, tables: set[str]) -> None:
         from .flow_migration import LEGACY_TABLES, convert_legacy
         # SQLite's backup API produces a consistent, independently recoverable snapshot.
-        if self.db_path != Path(":memory:"):
-            backup_path = self.db_path.with_name(f"{self.db_path.name}.pre-v17-{uuid.uuid4().hex}.bak")
-            backup = sqlite3.connect(str(backup_path))
-            try:
-                self._connection.backup(backup)
-            finally:
-                backup.close()
-            self.migration_backup_path = backup_path
+        self._backup_for_upgrade()
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             data = {table: [json.loads(row[0]) for row in self._connection.execute(f"SELECT payload FROM {table}")]
@@ -145,17 +165,11 @@ class SQLiteStore:
             for table in LEGACY_TABLES:
                 if table in tables:
                     self._connection.execute(f"DROP TABLE {table}")
+            self._install_ownership()
             self._set_schema_version()
 
     def _migrate_draft_policy(self) -> None:
-        if self.db_path != Path(":memory:"):
-            backup_path = self.db_path.with_name(f"{self.db_path.name}.pre-v17-{uuid.uuid4().hex}.bak")
-            backup = sqlite3.connect(str(backup_path))
-            try:
-                self._connection.backup(backup)
-            finally:
-                backup.close()
-            self.migration_backup_path = backup_path
+        self._backup_for_upgrade()
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             self._connection.execute(
@@ -166,6 +180,7 @@ class SQLiteStore:
                 "UPDATE process_flow_drafts SET payload = json_remove(payload, '$.target')"
                 " WHERE json_type(payload, '$.target') = 'null'"
             )
+            self._install_ownership()
             self._set_schema_version()
 
     def reset(self) -> None:
@@ -209,7 +224,7 @@ class SQLiteStore:
     def get_process_step_template(self, id_: str) -> JsonObject | None:
         return self._get("process_step_templates", id_)
 
-    def import_process_step_templates(self, templates: list[JsonObject]) -> JsonObject:
+    def import_process_step_templates(self, templates: list[JsonObject], *, actor: str | None = None) -> JsonObject:
         """Merge validated templates, protecting references in the same write transaction."""
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
@@ -237,13 +252,13 @@ class SQLiteStore:
             if structural_changes:
                 for flow in self.list_process_flows():
                     self._check_import_step_references(
-                        flow["definition"].get("stepRefs", []), structural_changes, f"flow {flow['id']}",
+                        flow["definition"].get("stepRefs", []), structural_changes, self.access.reference_label("flow", flow["id"], actor),
                     )
                 # Draft summaries omit state; inspect full records, including every user's drafts.
                 for draft in self._list("process_flow_drafts", [], [], "id ASC"):
                     self._check_import_step_references(
                         [node["stepRef"] for node in draft["state"]["nodes"] if node["kind"] == "processStep"],
-                        structural_changes, f"flow draft {draft['id']}",
+                        structural_changes, self.access.reference_label("flow draft", draft["id"], actor),
                     )
             updated = sum(item["id"] in current for item in templates)
             for item in templates:
@@ -321,7 +336,7 @@ class SQLiteStore:
     def get_geometry(self, id_: str) -> JsonObject | None:
         return self._get("geometries", id_)
 
-    def delete_geometry(self, id_: str) -> None:
+    def delete_geometry(self, id_: str, *, actor: str | None = None) -> None:
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
             if self.get_geometry(id_) is None:
@@ -334,15 +349,17 @@ class SQLiteStore:
                     if any(binding.get("kind") == "catalog" and binding.get("geometryId") == id_
                            for binding in bindings.values()):
                         raise ResourceConflictError(
-                            f"Geometry {id_} is referenced by {label} {row['id']}"
+                            f"Geometry {id_} is referenced by {self.access.reference_label(label, row['id'], actor)}"
                         )
             self._delete_in_transaction("geometries", id_)
 
-    def insert_process_flow(self, payload: JsonObject, *, recipe_data_edits: list[RecipeDataEdit] | None = None) -> JsonObject:
+    def insert_process_flow(self, payload: JsonObject, *, actor: str | None = None, recipe_data_edits: list[RecipeDataEdit] | None = None) -> JsonObject:
         from .data_fields import validate_document
         try:
             with self._connection:
                 self._connection.execute("BEGIN IMMEDIATE")
+                if actor is not None and payload.get("origin"):
+                    self.access.require(payload["origin"]["flowId"], actor)
                 validate_document(self, payload, recipe_data_edits=recipe_data_edits)
                 payload = self._normalize_flow_parameters(payload)
                 self._insert_values("process_flows", _flow_values(payload))
@@ -353,13 +370,30 @@ class SQLiteStore:
     def _normalize_flow_parameters(self, payload: JsonObject) -> JsonObject:
         return normalize_flow_parameter_values(payload, self.list_process_step_templates())
 
-    def list_process_flows(self) -> list[JsonObject]:
+    def list_process_flows(self, *, actor: str | None = None) -> list[JsonObject]:
         templates = self.list_process_step_templates()
         return [normalize_flow_parameter_values(flow, templates)
-                for flow in self._list("process_flows", [], [], "name ASC, version ASC, id ASC")]
+                for flow in self._read_flows(actor=actor)]
+
+    def _read_flows(self, flow_id: str | None = None, *, actor: str | None = None):
+        sql = ("SELECT f.payload, u.username FROM process_flows f LEFT JOIN application_users u "
+               "ON u.user_id=json_extract(f.payload, '$.ownerUserId')")
+        params = ()
+        if flow_id is not None:
+            sql += " WHERE f.id=?"
+            params = (flow_id,)
+        elif actor is not None and not self.access.is_manager(actor):
+            sql += """ WHERE json_extract(f.payload,'$.ownerUserId')=? OR f.id IN
+                (SELECT flow_id FROM flow_access_grants WHERE subject_type='user' AND subject_id=?)"""
+            params = (actor, actor)
+        for row in self._connection.execute(sql + " ORDER BY f.name, f.version, f.id", params):
+            flow = json.loads(row["payload"])
+            if row["username"]:
+                flow["owner"] = row["username"]
+            yield flow
 
     def get_process_flow(self, id_: str) -> JsonObject | None:
-        payload = self._get("process_flows", id_)
+        payload = next(self._read_flows(id_), None)
         return self._normalize_flow_parameters(payload) if payload is not None else None
 
     def _required_flow(self, id_: str, revision: int) -> JsonObject:
@@ -379,6 +413,8 @@ class SQLiteStore:
         payload = {key: value for key, value in payload.items() if key != "origin"}
         if "origin" in current:
             payload["origin"] = current["origin"]
+        payload.pop("ownerUserId", None)
+        payload.update({key: current[key] for key in ("owner", "ownerKind", "ownerUserId") if key in current})
         payload["revision"] = revision + 1
         payload = self._normalize_flow_parameters(payload)
         values = _flow_values(payload)
@@ -387,31 +423,45 @@ class SQLiteStore:
             [value for key, value in values.items() if key != "id"] + [payload["id"], revision])
         return payload
 
-    def update_process_flow(self, payload: JsonObject, revision: int, *,
+    def update_process_flow(self, payload: JsonObject, revision: int, *, actor: str | None = None,
                             recipe_data_edits: list[RecipeDataEdit] | None = None) -> JsonObject:
         try:
             with self._connection:
                 self._connection.execute("BEGIN IMMEDIATE")
+                if actor is not None:
+                    self.access.require(payload["id"], actor, "edit")
                 return self._update_flow_in_transaction(payload, revision, recipe_data_edits=recipe_data_edits)
         except sqlite3.IntegrityError as error:
             raise _duplicate_item_error(error) from error
 
-    def delete_process_flow(self, id_: str, revision: int) -> None:
+    def delete_process_flow(self, id_: str, revision: int, user_id: str) -> None:
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
-            self._required_flow(id_, revision)
+            flow = self.get_process_flow(id_)
+            if flow is None:
+                raise NotFoundError(id_)
+            self.access.require(id_, user_id, "manage")
+            if flow["revision"] != revision:
+                raise ResourceConflictError("Flow changed in another session. Reload it before deleting.")
             self._delete_in_transaction("process_flows", id_)
 
-    def insert_flow_draft(self, payload: JsonObject, *, recipe_data_edits: list[RecipeDataEdit] | None = None) -> JsonObject:
+    def insert_flow_draft(self, payload: JsonObject, *, actor: str | None = None, recipe_data_edits: list[RecipeDataEdit] | None = None) -> JsonObject:
         from .data_fields import validate_document
         with self._connection:
             self._connection.execute("BEGIN IMMEDIATE")
+            if actor is not None and payload.get("origin"):
+                self.access.require(payload["origin"]["flowId"], actor)
             validate_document(self, payload, recipe_data_edits=recipe_data_edits)
             self._insert_values("process_flow_drafts", _draft_values(payload))
+            if actor is not None:
+                self._connection.execute("INSERT INTO draft_owners VALUES (?,?)", (payload["id"], actor))
         return payload
 
-    def list_flow_drafts(self, *, user: str | None = None, search: str | None = None) -> list[JsonObject]:
+    def list_flow_drafts(self, *, actor: str | None = None, user: str | None = None, search: str | None = None) -> list[JsonObject]:
         clauses, params = [], []
+        if actor is not None:
+            clauses.append("id IN (SELECT draft_id FROM draft_owners WHERE user_id=?)")
+            params.append(actor)
         if user:
             clauses.append("user = ?")
             params.append(user)
@@ -467,12 +517,15 @@ class SQLiteStore:
             raise _duplicate_item_error(error) from error
         return resource
 
-    def seed(self, fixtures: dict[str, Iterable[JsonObject]], *, reset: bool = False) -> None:
+    def seed(self, fixtures: dict[str, Iterable[JsonObject]], *, reset: bool = False, manager_id: str | None = None) -> None:
         if not reset and not self.is_empty():
             return
         dataset_id = str(uuid.uuid4()) if reset else self.dataset_id
         with self._connection:
             if reset:
+                self._connection.execute("BEGIN IMMEDIATE")
+                if manager_id is not None:
+                    self.access.require_manager(manager_id)
                 for table in TABLES:
                     self._connection.execute(f"DELETE FROM {table}")
                 self._connection.execute(
@@ -483,8 +536,13 @@ class SQLiteStore:
                 self._insert_process_step_template_in_transaction(payload)
             for payload in fixtures["processFlows"]:
                 from .data_fields import validate_document
+                if payload.get("ownerKind") != "user":
+                    payload = {**payload, **SHARED_OWNER}
                 validate_document(self, payload)
                 self._insert_values("process_flows", _flow_values(self._normalize_flow_parameters(payload)))
+            for grant in fixtures.get("flowAccessGrants", []):
+                self._connection.execute("INSERT INTO flow_access_grants VALUES (?,?,?,?)",
+                    (grant["flowId"], grant["subjectType"], grant["subjectId"], grant["role"]))
             for payload in fixtures["geometries"]:
                 self._insert_geometry_in_transaction(payload)
         self.dataset_id = dataset_id

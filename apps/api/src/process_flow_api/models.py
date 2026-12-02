@@ -355,10 +355,18 @@ class ProcessFlowCreate(FlowContent):
     schemaVersion: Literal[3] = 3
     name: NonBlankString
     version: NonBlankString
-    owner: NonBlankString
+    owner: str | None = Field(default=None, exclude=True)  # Accepted from older clients.
     description: str = ""
     origin: FlowOrigin | None = None
     recipeDataEdits: list[RecipeDataEdit] = Field(default_factory=list, exclude=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def discard_read_only_fields(cls, value):
+        # Existing clients can send a saved representation back as a write request.
+        if cls in (ProcessFlowCreate, ProcessFlowUpdate) and isinstance(value, dict):
+            return {k: v for k, v in value.items() if k not in ("ownerKind", "ownerUserId", "canDelete", "canEdit", "canManageMembers")}
+        return value
 
 
 class ProcessFlowUpdate(ProcessFlowCreate):
@@ -367,6 +375,15 @@ class ProcessFlowUpdate(ProcessFlowCreate):
 
 class ProcessFlow(ProcessFlowUpdate):
     id: NonBlankString
+    owner: NonBlankString
+    ownerKind: Literal["user", "super_managers"] | None = None
+    ownerUserId: Annotated[str, StringConstraints(pattern=r"^usr_[0-9a-f]{64}$")] | None = None
+
+    @model_validator(mode="after")
+    def validate_ownership(self):
+        if (self.ownerKind == "user") != (self.ownerUserId is not None):
+            raise ValueError("Personal ownership requires exactly one application user ID")
+        return self
 
 
 class EditorMetadata(StrictModel):
@@ -585,6 +602,8 @@ class AnalyticsContext(StrictModel):
 
 
 class GeometryPreviewRequest(StrictModel):
+    sourceFlowId: NonBlankString | None = None
+    sourceDraftId: NonBlankString | None = None
     target: GeometryPreviewTarget
     sourceLabel: str | None = None
     flow: FlowContent | None = None
@@ -593,6 +612,10 @@ class GeometryPreviewRequest(StrictModel):
 
     @model_validator(mode="after")
     def exactly_one_flow_source(self):
+        if self.sourceDraftId and (self.flowId or self.sourceFlowId):
+            raise ValueError("Specify one preview source")
+        if self.sourceFlowId and self.flowId and self.sourceFlowId != self.flowId:
+            raise ValueError("Conflicting preview sources")
         if (self.flow is None) == (self.flowId is None):
             raise ValueError("Provide exactly one of flow or flowId")
         return self
@@ -643,6 +666,7 @@ class MeshControlSetApplyResponse(StrictModel):
 
 
 class CdbFileExportCreateRequest(StrictModel):
+    previewSessionId: NonBlankString | None = None
     analyticsContext: AnalyticsContext | None = None
     clientId: str = Field(min_length=1, max_length=160)
     kind: Literal["cdb"]
@@ -653,6 +677,7 @@ class CdbFileExportCreateRequest(StrictModel):
 
 
 class FileExportCreateRequest(StrictModel):
+    previewSessionId: NonBlankString | None = None
     analyticsContext: AnalyticsContext | None = None
     clientId: str = Field(min_length=1, max_length=160)
     kind: Literal["cdb", "json"]

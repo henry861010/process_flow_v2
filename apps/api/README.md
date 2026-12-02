@@ -59,8 +59,8 @@ Application shutdown 會 cancel queued exports、terminate running worker proces
 | `GET` | `/api/dashboard/jobs` | Authenticated, read-only snapshot of active exports across all clients |
 | `GET` | `/api/bootstrap` | Process flows、step templates、geometry catalog bootstrap |
 | `GET` | `/api/fixture-export` | Current steps/flows/geometries three-file fixture ZIP |
-| `POST` | `/api/reset` | Destructive fixture reset |
-| `POST` | `/api/reset-from-zip` | Replace database from an exported fixture ZIP (`Content-Type: application/zip`) |
+| `POST` | `/api/reset` | Super manager only. Replaces fixture data and all flows |
+| `POST` | `/api/reset-from-zip` | Super manager only. Replace database from an exported fixture ZIP (`Content-Type: application/zip`) |
 
 ### Process step template
 
@@ -111,9 +111,15 @@ missing token必須重新preview，不可在前端自行重建geometry。
 
 ### Process flows 與 Flow drafts
 
+正式 flow 的 `owner` 顯示已驗證的公司帳號；建立、另存或發布時由後端指定。回應的 `ownerKind` 為 `user` 或 `super_managers`，個人 flow 另有 `ownerUserId`。`canEdit`、`canDelete` 和 `canManageMembers` 表示目前請求人的權限。刪除需要相符的 revision，未取得讀權回 404，可讀但操作受限回 403。
+
+成員管理使用 `GET /api/process-flows/{flow_id}/members?prefix=...`，以及 `PUT / DELETE /api/process-flows/{flow_id}/members/user/{subject_id}`。PUT body 為 `{"role":"viewer"}` 或 `{"role":"editor"}`。
+
+管理頁使用 `GET /api/super-managers?prefix=...` 列出成員及帳號候選人，由 `PUT` 或 `DELETE /api/super-managers/{user_id}` 授權或撤銷。部署與舊資料遷移方式見 [SSO 開發交接](../../docs/architecture/sso-development-handoff.md)。
+
 統一 schema 3 ProcessFlow CRUD、execute 和 schema 2 FlowDraft CRUD／atomic commit；完整路由與錯誤契約見 [Process Flow API](../../docs/reference/process-flow-api.md)。更新／刪除要求 revision，409 保留原資料。正式儲存允許缺少 geometry／required recipe 值，但必須拓樸合法且已提供值有效。
 
-舊 template／instance／dual draft／combined create API 已移除。Bootstrap 使用 processFlows，ZIP 僅三檔。SQLite schema 17 migration 先備份，支援已知 8–13 路徑、14 版草稿清理，以及 16 版的共用資料欄位升級；拒絕未知版本與實驗 schema 15，不自動 reset。
+舊 template／instance／dual draft／combined create API 已移除。Bootstrap 使用 processFlows，ZIP 僅三檔。SQLite schema 19 migration 先備份，支援已知 8–13 路徑、14 版草稿清理，16、17 版的 flow 歸屬升級，以及 18 版逐 flow 授權升級；拒絕未知版本與實驗 schema 15，不自動 reset。
 
 ### Preview 與 export
 
@@ -188,7 +194,7 @@ parse 完整字串。
 
 ## Security 邊界
 
-所有業務端點都要求已驗證的使用者身分。現行規則允許已登入的使用者執行 reset 與 export，其中 export 可寫入或取代 API 主機上的檔案。`clientId` 只用來篩選工作。 [SSO 開發交接](../../docs/architecture/sso-development-handoff.md)
+所有業務端點都要求已驗證的使用者身分。只有 super manager 可執行全庫重設與 ZIP 還原。已登入的使用者可執行 export，其中 export 可寫入或取代 API 主機上的檔案。`clientId` 只用來篩選工作。 [SSO 開發交接](../../docs/architecture/sso-development-handoff.md)
 
 File export 的 JSON、CDB 主檔、CDB 附帶的 geometry／mesh-control JSON，以及每個
 job 的 log，皆明確設定為 `0777`（所有使用者可讀、寫與執行）。主檔在發布至最終路徑前
@@ -234,7 +240,7 @@ CDB 與 log 記錄實際 tolerance 及 XY alignment policy 3；這不保證所�
 
 ## 共用資料欄位
 
-SQLite schema 17；資料欄位與 geometry parameters 分開保存，只有 proposed / formal 兩種狀態。
+SQLite schema 19。資料欄位與 geometry parameters 分開保存，只有 proposed / formal 兩種狀態。
 登入後可透過管理介面核准或移除 proposed 欄位。`actor` 是表單輸入的姓名，已驗證身分由 API 的登入機制提供。
 
 | Method | Path | Purpose |

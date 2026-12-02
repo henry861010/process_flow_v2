@@ -87,10 +87,10 @@ class PreviewSnapshotGeometry:
     cursor_z: float | None = field(default=None, repr=False, compare=False)
 
 
-def bootstrap_payload(store: SQLiteStore) -> JsonObject:
+def bootstrap_payload(store: SQLiteStore, *, actor: str | None = None) -> JsonObject:
     return {
         "processStepTemplates": store.list_process_step_templates(),
-        "processFlows": store.list_process_flows(),
+        "processFlows": store.list_process_flows(actor=actor),
         "geometries": store.list_geometries(),
     }
 
@@ -208,14 +208,16 @@ def prepare_flow(store: SQLiteStore, body: ProcessFlowCreate, generators: Geomet
     return payload
 
 
-def create_flow(store: SQLiteStore, body: ProcessFlowCreate, generators: GeometryGeneratorRegistry) -> JsonObject:
-    return store.insert_process_flow(prepare_flow(store, body, generators), recipe_data_edits=body.recipeDataEdits)
+def create_flow(store: SQLiteStore, body: ProcessFlowCreate, generators: GeometryGeneratorRegistry,
+                owner: dict[str, str]) -> JsonObject:
+    flow = prepare_flow(store, body, generators)
+    return store.insert_process_flow({**flow, **owner}, actor=owner.get("ownerUserId"), recipe_data_edits=body.recipeDataEdits)
 
 
 def update_flow(store: SQLiteStore, flow_id: str, body: ProcessFlowUpdate,
-                generators: GeometryGeneratorRegistry) -> JsonObject:
+                generators: GeometryGeneratorRegistry, actor: str | None = None) -> JsonObject:
     current = store._required_flow(flow_id, body.revision)
-    return store.update_process_flow(prepare_flow(store, body, generators, current=current), body.revision,
+    return store.update_process_flow(prepare_flow(store, body, generators, current=current), body.revision, actor=actor,
                                      recipe_data_edits=body.recipeDataEdits)
 
 

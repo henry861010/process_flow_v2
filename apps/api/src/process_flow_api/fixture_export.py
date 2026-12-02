@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import io
+import re
 import json
 import zlib
 import zipfile
@@ -15,10 +16,22 @@ from .models import (
     ProcessFlow,
     ProcessStepTemplate,
 )
+from .ownership import SHARED_OWNER
 from .seed import FIXTURE_FILES, validate_fixtures
 
 MAX_ARCHIVE_BYTES = 25 * 1024 * 1024
 MAX_UNCOMPRESSED_BYTES = 100 * 1024 * 1024
+
+
+def _export_flow(flow: dict[str, Any]) -> dict[str, Any]:
+    item = {**flow, "schemaVersion": 4}
+    for field in ("canDelete", "canEdit", "canManageMembers"):
+        item.pop(field, None)
+    if "accessGrants" in flow:
+        item["schemaVersion"] = 5
+    if "ownerKind" not in flow and "ownerUserId" not in flow:
+        item.update(SHARED_OWNER)
+    return item
 
 
 def build_fixture_archive(payload: Mapping[str, Sequence[dict[str, Any]]]) -> bytes:
@@ -27,8 +40,11 @@ def build_fixture_archive(payload: Mapping[str, Sequence[dict[str, Any]]]) -> by
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
         for payload_key, filename in FIXTURE_FILES.items():
+            items = payload[payload_key]
+            if payload_key == "processFlows":
+                items = [_export_flow(flow) for flow in items]
             fixture_json = json.dumps(
-                payload[payload_key],
+                items,
                 ensure_ascii=False,
                 indent=2,
             )
@@ -67,6 +83,31 @@ def load_fixture_archive(content: bytes) -> dict[str, list[dict[str, Any]]]:
                 ids: set[str] = set()
                 identities: set[tuple[str, str]] = set()
                 for index, item in enumerate(items):
+                    if key == "processFlows" and isinstance(item, dict):
+                        if item.get("schemaVersion") == 5:
+                            grants = item.pop("accessGrants", None)
+                            if not isinstance(grants, list):
+                                raise ValueError("Expected flow access grants")
+                            seen = set()
+                            for grant in grants:
+                                if not isinstance(grant, dict) or set(grant) != {"subjectType","subjectId","role"}:
+                                    raise ValueError("Invalid flow access grant")
+                                if grant["subjectType"] != "user":
+                                    raise ValueError("Unsupported grant subject type in this archive version")
+                                subject = grant["subjectId"]
+                                if (not isinstance(subject, str) or not re.fullmatch(r"usr_[0-9a-f]{64}", subject)
+                                        or grant["role"] not in ("viewer","editor") or subject in seen
+                                        or subject == item.get("ownerUserId")):
+                                    raise ValueError("Invalid or duplicate flow access grant")
+                                seen.add(subject)
+                                result.setdefault("flowAccessGrants", []).append({**grant, "flowId": item.get("id")})
+                            item["schemaVersion"] = 4
+                        if item.get("schemaVersion") == 4:
+                            if item.get("ownerKind") not in ("user", "super_managers"):
+                                raise ValueError(f"{filename}[{index}]: missing or invalid ownerKind")
+                            item = {**item, "schemaVersion": 3}
+                        elif "ownerKind" in item or "ownerUserId" in item:
+                            raise ValueError(f"{filename}[{index}]: invalid ownership format for legacy flow")
                     try:
                         validated = models[key].model_validate(item)
                     except ValidationError as error:

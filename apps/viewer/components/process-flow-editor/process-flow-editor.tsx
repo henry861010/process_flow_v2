@@ -99,6 +99,7 @@ import type {
 } from "@/lib/process-flow/types";
 import { clone, normalizeStepLabel } from "@/lib/process-flow/utils";
 import { disabledStepsForNewFlow, isTemplateEnabled } from "@/lib/process-flow/template-availability";
+import { useApplicationUser } from "@/components/auth/application-session";
 import { createProcessFlow, updateProcessFlow, loadBootstrap } from "@/lib/process-flow-api";
 import { cn } from "@/lib/utils";
 
@@ -144,9 +145,11 @@ export function ProcessFlowEditor() {
 function ProcessFlowEditorInner() {
   const flowGds = useFlowGdsFile();
   const router = useRouter();
+  const user = useApplicationUser();
   const reactFlow = useReactFlow<FlowNode, FlowEdge>();
   const graphContainer = React.useRef<HTMLElement>(null);
   const [hydrated, setHydrated] = React.useState(false);
+  const [entryParams, setEntryParams] = React.useState<URLSearchParams | null>(null);
   const [stepTemplates, setStepTemplates] = React.useState<ProcessStepTemplate[]>([]);
   const [flows, setFlows] = React.useState<ProcessFlow[]>([]);
   const [geometries, setGeometries] = React.useState<GeometryEntity[]>([]);
@@ -188,6 +191,7 @@ function ProcessFlowEditorInner() {
   const { registerJob } = useFileExportJobs();
 
   React.useEffect(() => {
+    setEntryParams(new URLSearchParams(window.location.search));
     let active = true;
     loadBootstrap()
       .then((payload) => {
@@ -229,7 +233,7 @@ function ProcessFlowEditorInner() {
   const recipeDataEdits = pendingRecipeDataEdits.filter(({ stepRefId, recipeId }) =>
     configuration.stepConfigurations[stepRefId]?.recipeCandidates.some((recipe) => recipe.recipeId === recipeId));
   const drafts = useEditorDrafts({
-    state: editorDraftState, target, origin, enabled: hydrated, modern: true,
+    state: editorDraftState, account: user?.preferredUsername ?? user?.userId, target, origin, enabled: hydrated, modern: true,
     saveDisabled: Boolean(target), busy: busyAction !== null, recipeDataEdits,
     onSaved(draft, savedDataEdits) {
       setPendingRecipeDataEdits((current) => current.filter((edit) => !savedDataEdits.includes(edit)));
@@ -283,8 +287,13 @@ function ProcessFlowEditorInner() {
       });
     });
   }, [editorDraftState, markDraftClean, reactFlow]);
-  const topologyLocked = false;
-  const editingLocked = topologyLocked || busyAction !== null || drafts.saving;
+  const entryFlowId = entryParams?.get("flowId");
+  const isEditingFlow = Boolean(target || entryFlowId);
+  const isCreatingFlow = entryParams !== null && !isEditingFlow;
+  const editorReady = Boolean(target || isCreatingFlow);
+  const saveLabel = isEditingFlow ? "Update flow…" : "Save flow…";
+  const topologyLocked = Boolean(target && savedFlow?.canEdit === false);
+  const editingLocked = !editorReady || topologyLocked || busyAction !== null || drafts.saving;
   const generated = useGeneratorBindingGeometries(configuration);
   const resolvedGeometries = [...geometries, ...generated.geometries];
   const draftDefinition = React.useMemo(
@@ -302,7 +311,7 @@ function ProcessFlowEditorInner() {
     ? `Cannot save a new flow with disabled steps: ${disabledSteps.map((step) => step.name).join(", ")}. Remove or replace them.`
     : null;
   const canSaveFlow =
-    hydrated && !topologyLocked && !busyAction && !drafts.busy && !analysis.error && !availabilityError && authoringIssues.length === 0;
+    hydrated && editorReady && !topologyLocked && !busyAction && !drafts.busy && !analysis.error && !availabilityError && authoringIssues.length === 0;
   const configurationComplete = isConfigurationComplete(draftDefinition, stepTemplates, configuration, resolvedGeometries);
   const executionIssues = !analysis.error && !configurationComplete
     ? flowConfigurationIssues(draftDefinition, stepTemplates, configuration, resolvedGeometries)
@@ -522,7 +531,7 @@ function ProcessFlowEditorInner() {
     flowGds?.clearFile(); drafts.detach();
     const normalizedConfiguration = normalizeFlowConfiguration(content.definition, stepTemplates, structuredClone(content.configuration));
     drafts.setFlowSourceRecipes(normalizedConfiguration.stepConfigurations, mode === "start-from");
-    setMetadata({ name: content.name, version: content.version, owner: content.owner, description: content.description });
+    setMetadata({ name: content.name, version: content.version, owner: mode === "edit" ? flow.owner : user?.preferredUsername ?? "", description: content.description });
     setConfiguration(normalizedConfiguration); setEditingRecipeIds({});
     setPendingRecipeDataEdits([]);
     setTarget(mode === "edit" ? { flowId: flow.id, revision: flow.revision } : undefined);
@@ -548,16 +557,18 @@ function ProcessFlowEditorInner() {
   const entryActions = React.useRef({ loadFlowSource, loadDraft: drafts.load });
   entryActions.current = { loadFlowSource, loadDraft: drafts.load };
   React.useEffect(() => {
-    if (!hydrated || !stepTemplates.length || entryLoaded.current) return;
+    if (!entryParams || !hydrated || !stepTemplates.length || entryLoaded.current) return;
     entryLoaded.current = true;
-    const params = new URLSearchParams(window.location.search);
-    const flowId = params.get("flowId"); const draftId = params.get("draftId");
-    if (params.get("stepRefId") && params.get("recipeId")) setRequestedRecipe({ flowId, draftId, stepId: params.get("stepRefId")!, recipeId: params.get("recipeId")! });
-    if (flowId) void entryActions.current.loadFlowSource(flowId, "edit", params.get("copy") === "1").catch((error) => setMessage({ kind: "error", text: String(error) }));
+    const flowId = entryParams.get("flowId");
+    const draftId = entryParams.get("draftId");
+    const stepId = entryParams.get("stepRefId");
+    const recipeId = entryParams.get("recipeId");
+    if (stepId && recipeId) setRequestedRecipe({ flowId, draftId, stepId, recipeId });
+    if (flowId) void entryActions.current.loadFlowSource(flowId, "edit", entryParams.get("copy") === "1").catch((error) => setMessage({ kind: "error", text: String(error) }));
     else if (draftId) void entryActions.current.loadDraft({ id: draftId }).then((loaded) => {
       if (!loaded) setUnavailableDraft(true);
     });
-  }, [hydrated, stepTemplates]);
+  }, [entryParams, hydrated, stepTemplates]);
 
   async function navigateHome() {
     if (savingRef.current || drafts.busy) return;
@@ -876,6 +887,7 @@ function ProcessFlowEditorInner() {
             { ...configuration, inputBindings: { ...configuration.inputBindings,
               [flowInputId]: structuredClone(edit.binding) } }),
         },
+        ...(target ? { sourceFlowId: target.flowId } : drafts.active ? { sourceDraftId: drafts.active.id } : {}),
         analyticsContext: { sourceKind: "inline_draft", ...(target ? { flowId: target.flowId, flowRevision: target.revision } : {}) },
       },
     });
@@ -895,6 +907,7 @@ function ProcessFlowEditorInner() {
         },
         sourceLabel: stepLabel(node),
         flow: { definition: draftDefinition, configuration: normalizeFlowConfiguration(draftDefinition, stepTemplates, configuration) },
+        ...(target ? { sourceFlowId: target.flowId } : drafts.active ? { sourceDraftId: drafts.active.id } : {}),
         analyticsContext: { sourceKind: "inline_draft", ...(target ? { flowId: target.flowId, flowRevision: target.revision } : {}) },
       },
     });
@@ -906,7 +919,8 @@ function ProcessFlowEditorInner() {
     if (validationError) { setSaveDialogError(validationError); return; }
     const captured = structuredClone(editorDraftState);
     captured.configuration = normalizeFlowConfiguration(draftDefinition, stepTemplates, captured.configuration);
-    const request = { schemaVersion: 3 as const, ...metadata, definition: draftDefinition,
+    const request = { schemaVersion: 3 as const, name: metadata.name, version: metadata.version,
+      description: metadata.description, definition: draftDefinition,
       configuration: captured.configuration, ...(origin ? { origin } : {}),
       ...(recipeDataEdits.length ? { recipeDataEdits } : {}) };
     savingRef.current = true; setBusyAction(saveDialogMode); setSaveDialogError(null); setConflict(false);
@@ -944,7 +958,7 @@ function ProcessFlowEditorInner() {
 
   const saving = Boolean(busyAction || drafts.saving);
   const hasUnsavedRecipeChanges = drafts.changedRecipeSteps.size > 0;
-  const progressStatus = saving ? "Saving…"
+  const progressStatus = topologyLocked ? "View only" : saving ? "Saving…"
     : hasUnsavedRecipeChanges ? "Unsaved recipe changes. Save the flow to write them to the database."
     : drafts.dirty ? "Unsaved changes"
     : drafts.lastSavedAt ? "Draft saved · Flow not yet created"
@@ -966,11 +980,12 @@ function ProcessFlowEditorInner() {
     <main className="flex min-h-screen flex-col bg-background text-foreground lg:h-screen lg:min-h-[760px] lg:overflow-hidden">
       <EditorShellHeader editor="flow" subtitle={flowName}
         busy={busyAction !== null || drafts.busy}
-        sourceDisabled={!hydrated || topologyLocked || drafts.busy}
+        sourceDisabled={!hydrated || drafts.busy}
+        saveLabel={saveLabel}
         saveDisabled={!canSaveFlow}
-        draftControl={target ? null : drafts.saveControl}
+        draftControl={isCreatingFlow ? drafts.saveControl : null}
         onHome={() => void navigateHome()}
-        onStartFrom={() => setSourceOpen(true)}
+        onStartFrom={isCreatingFlow ? () => setSourceOpen(true) : undefined}
         onSave={openSaveDialog} />
       <EditorStatusBar progress={progressStatus}
         saving={saving}
@@ -980,7 +995,7 @@ function ProcessFlowEditorInner() {
         issueKind={blockingIssues.length ? "Flow" : "Configuration"}
         expanded={requirementsOpen}
         onToggle={() => setRequirementsOpen(!requirementsOpen)} />
-      {legacyCopyNotice ? <div role="status" className="shrink-0 border-b bg-amber-50 px-5 py-2 text-sm text-amber-900">This legacy link opens the original flow for editing. Use Start from… to create a new flow.</div> : null}
+      {legacyCopyNotice ? <div role="status" className="shrink-0 border-b bg-amber-50 px-5 py-2 text-sm text-amber-900">This legacy link opens the original flow for editing. To create a copy, choose Create Flow on Home and use Start from… there.</div> : null}
       {message || (drafts.error && !sourceOpen) ? <div role={message?.kind === "success" ? "status" : "alert"}
         className={cn("shrink-0 border-b px-5 py-2 text-sm", message?.kind === "success" ? "bg-emerald-50 text-emerald-800" : "bg-destructive/5 text-destructive")}>
         {message?.text ?? drafts.error}
@@ -1125,12 +1140,12 @@ function ProcessFlowEditorInner() {
         </aside>
       </section>
 
-      {sourceOpen ? <FlowSourceDialog flows={flows} drafts={drafts}
+      {isCreatingFlow && sourceOpen ? <FlowSourceDialog flows={flows} drafts={drafts}
         onUseFlow={(id) => loadFlowSource(id, "start-from")} onClose={() => setSourceOpen(false)} /> : null}
       {drafts.dialogs}
 
       {editingNode && isFlowInputNode(editingNode) ? (
-        <GeometryInputEditorDialog key={editingNode.id} flowInput={editingNode.data.definition}
+        <GeometryInputEditorDialog readOnly={topologyLocked} key={editingNode.id} flowInput={editingNode.data.definition}
           initialBinding={configuration.inputBindings[editingNode.data.definition.flowInputId]}
           geometries={geometries} generatorDefinitions={generatorDefinitions}
           outgoingCount={edges.filter((edge) => edge.source === editingNode.id).length}
@@ -1138,8 +1153,8 @@ function ProcessFlowEditorInner() {
           onPreview={(edit) => openFlowInputPreview(editingNode, edit)}
           onDelete={() => deleteNode(editingNode.id)} onClose={() => setEditingNodeId(null)} />
       ) : editingNode && isStepNode(editingNode) ? (
-        <StepEditorDialog key={editingNode.id} stepRef={editingNode.data.stepRef} template={editingNode.data.stepTemplate} topologyLocked={topologyLocked}
-          canSaveDraft={!target} hasUnsavedRecipeChanges={drafts.changedRecipeSteps.has(editingNode.data.stepRef.stepRefId)}
+        <StepEditorDialog fieldSource={target ? { flowId: target.flowId } : drafts.active ? { draftId: drafts.active.id } : undefined} key={editingNode.id} stepRef={editingNode.data.stepRef} template={editingNode.data.stepTemplate} topologyLocked={topologyLocked}
+          saveLabel={saveLabel} canSaveDraft={isCreatingFlow} hasUnsavedRecipeChanges={drafts.changedRecipeSteps.has(editingNode.data.stepRef.stepRefId)}
           recipeDataEdits={recipeDataEdits} onTemplateUpdated={updateDataFieldTemplate}
           initialRecipeId={deepLinkedRecipe?.stepId === editingNode.data.stepRef.stepRefId ? deepLinkedRecipe.recipeId : editingRecipeIds[editingNode.data.stepRef.stepRefId]}
           configuration={configuration.stepConfigurations[editingNode.data.stepRef.stepRefId]} onClose={() => { setEditingNodeId(null); setDeepLinkedRecipe(null); }}
@@ -1153,7 +1168,7 @@ function ProcessFlowEditorInner() {
         <SaveInformationDialog
           blockingIssues={blockingIssues}
           configurationIssues={configurationIssues}
-          metadata={metadata}
+          metadata={{ ...metadata, owner: target ? savedFlow?.owner ?? metadata.owner : user?.preferredUsername ?? "" }}
           hasTarget={Boolean(target)}
           conflict={conflict}
           onReload={() => { if (target) void loadFlowSource(target.flowId, "edit").catch((error) => setSaveDialogError(String(error))); }}
@@ -1185,7 +1200,7 @@ function ProcessFlowEditorInner() {
       ) : null}
 
       {preview ? (
-        <GeometryPreviewPanel
+        <GeometryPreviewPanel allowJsonExport={!topologyLocked}
           preview={preview}
           onClose={() => setPreview(null)}
           onFileExportJobCreated={registerJob}
@@ -1646,7 +1661,6 @@ function validateFlowSaveInformation(
   const requiredFields: Array<[string, string]> = [
     ["Flow name", metadata.name],
     ["Version", metadata.version],
-    ["Owner", metadata.owner],
   ];
   const missingField = requiredFields.find(([, value]) => !value.trim());
   if (missingField) return `${missingField[0]} is required.`;

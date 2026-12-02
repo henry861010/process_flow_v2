@@ -33,6 +33,7 @@ TEST_ACCOUNTS = {
     "alice": ("synthetic-alice", "Alice (test account)"),
     "bob": ("synthetic-bob", "Bob (test account)"),
     "casey": ("synthetic-casey", "Casey (test account)"),
+    **{str(number): (f"synthetic-{number}", f"User {number} (test account)") for number in range(1, 11)},
 }
 TEST_PASSWORD = "process-flow-test"
 DEFAULT_ACCOUNTS_DB = Path(__file__).resolve().parents[1] / ".data" / "mock-oidc-accounts.sqlite3"
@@ -107,6 +108,7 @@ FormIntent = Literal["sign-in", "register"]
 
 @dataclass(frozen=True)
 class Account:
+    username: str
     subject: str
     display_name: str
 
@@ -145,7 +147,8 @@ class AccountStore:
             )
         for username, (subject, name) in TEST_ACCOUNTS.items():
             if self._find(username) is None:
-                self._insert(username, TEST_PASSWORD, Account(subject, name))
+                password = username if username.isdecimal() else TEST_PASSWORD
+                self._insert(Account(username=username, subject=subject, display_name=name), password)
 
     def close(self) -> None:
         with self.lock:
@@ -158,20 +161,20 @@ class AccountStore:
                 (username,),
             ).fetchone()
 
-    def _insert(self, username: str, password: str, account: Account) -> bool:
+    def _insert(self, account: Account, password: str) -> bool:
         salt = secrets.token_bytes(16)
         digest = password_digest(password, salt)
         with self.lock, self.connection:
             result = self.connection.execute(
                 """INSERT INTO mock_accounts (username, subject, display_name, salt, password_digest)
                    VALUES (?, ?, ?, ?, ?) ON CONFLICT(username) DO NOTHING""",
-                (username, account.subject, account.display_name, salt, digest),
+                (account.username, account.subject, account.display_name, salt, digest),
             )
             return result.rowcount == 1
 
     def sign_in(self, username: str, password: str) -> Account:
         error = AccountInputError("The username or password is incorrect.", 401)
-        if USERNAME_PATTERN.fullmatch(username) is None or not 1 <= len(password) <= MAX_PASSWORD_LENGTH:
+        if (username not in TEST_ACCOUNTS and USERNAME_PATTERN.fullmatch(username) is None) or not 1 <= len(password) <= MAX_PASSWORD_LENGTH:
             raise error
         row = self._find(username)
         if row is None:
@@ -180,7 +183,7 @@ class AccountStore:
         subject, display_name, salt, stored_digest = row
         if not hmac.compare_digest(password_digest(password, salt), stored_digest):
             raise error
-        return Account(subject=subject, display_name=display_name)
+        return Account(username=username, subject=subject, display_name=display_name)
 
     def register(self, username: str, password: str, display_name: str) -> Account:
         if USERNAME_PATTERN.fullmatch(username) is None:
@@ -191,8 +194,10 @@ class AccountStore:
             raise AccountInputError(f"Use a password with {MIN_PASSWORD_LENGTH}–{MAX_PASSWORD_LENGTH} characters.")
         if len(display_name) > 80 or any(not char.isprintable() for char in display_name):
             raise AccountInputError("Enter a display name with up to 80 printable characters.")
-        account = Account(subject=f"synthetic-{secrets.token_urlsafe(24)}", display_name=display_name or username)
-        if not self._insert(username, password, account):
+        account = Account(
+            username=username, subject=f"synthetic-{secrets.token_urlsafe(24)}", display_name=display_name or username,
+        )
+        if not self._insert(account, password):
             raise AccountInputError("That username is already registered.", 409)
         return account
 
@@ -448,6 +453,7 @@ def create_app(*, issuer: str, client_id: str, redirect_uri: str, accounts_db: s
                 "iat": now,
                 "exp": now + 300,
                 "nonce": grant.nonce,
+                "preferred_username": grant.account.username,
                 "name": grant.account.display_name,
             },
             private_key,

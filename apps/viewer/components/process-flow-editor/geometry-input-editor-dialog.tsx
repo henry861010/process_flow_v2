@@ -8,7 +8,7 @@ import { GeometryGeneratorEditorContent,
 import { toGeneratorEditorValues } from "@/components/geometry-generator/geometry-generator-parameters";
 import { FlowInputAdvancedDisclosure } from "@/components/process-flow-fields/flow-input-controls";
 import { GeometryCardDetails } from "@/components/process-flow-fields/geometry-card-details";
-import { useEditorDialogFocus } from "@/components/process-flow-save/editor-dialog";
+import { EditorDialog, useEditorDialogFocus } from "@/components/process-flow-save/editor-dialog";
 import { Button } from "@/components/ui/button";
 import { getGeometryGeneratorVersion } from "@/lib/process-flow-api";
 import { geometryInputLabel } from "@/lib/process-flow/readiness-presentation";
@@ -20,7 +20,8 @@ const inputClass = "h-9 w-full min-w-0 rounded-md border border-input bg-white p
 export type GeometryInputEdit = { definition: FlowInputDefinition; binding: GeometryBinding };
 
 export function GeometryInputEditorDialog({ flowInput, initialBinding, geometries, generatorDefinitions,
-  outgoingCount, onApply, onPreview, onDelete, onClose }: {
+  outgoingCount, onApply, onPreview, onDelete, onClose, readOnly = false }: {
+  readOnly?: boolean;
   flowInput: FlowInputDefinition;
   initialBinding?: GeometryBinding;
   geometries: GeometryEntity[];
@@ -170,6 +171,12 @@ export function GeometryInputEditorDialog({ flowInput, initialBinding, geometrie
       </div>
     </FlowInputAdvancedDisclosure>
   );
+
+  if (readOnly) return <EditorDialog title={geometryInputLabel(flowInput, defaultLabel)} onClose={onClose}>
+    <div className="space-y-3 p-5"><p>{sourceLabel}</p><p>{flowInput.description}</p>
+      <Button disabled={!initialBinding} onClick={() => initialBinding && onPreview({ definition: flowInput, binding: initialBinding })}>Preview</Button>
+    </div>
+  </EditorDialog>;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/40 p-3 sm:p-5"

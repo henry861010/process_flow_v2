@@ -13,7 +13,7 @@ from pydantic import ValidationError
 
 from process_flow_api.file_export_jobs import FileExportJob, FileExportProgress
 from process_flow_api.dashboard_progress import public_progress_message
-from authenticated_api import AuthenticatedTestClient, create_authenticated_app
+from authenticated_api import TEST_USER_ID, AuthenticatedTestClient, create_authenticated_app
 from process_flow_api.models import DashboardJobsResponse
 
 
@@ -35,7 +35,7 @@ class DashboardTests(unittest.TestCase):
         now = datetime.now(timezone.utc)
         job = FileExportJob(
             job_id=job_id,
-            client_id=client,
+            client_id=client, actor=TEST_USER_ID,
             kind=kind,
             output_path=self.root / "private-output.cdb",
             temp_output_path=self.root / "private-temp.cdb",

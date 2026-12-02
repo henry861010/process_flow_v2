@@ -80,8 +80,8 @@ describe("manual geometry creation requests", () => {
 
 
 describe("unified flow transport", () => {
-  const flow: ProcessFlowCreate = { schemaVersion: 3, name: "Flow", version: "v1", owner: "RD", description: "",
-    definition: { flowInputs: [], stepRefs: [], flowEdges: [] }, configuration: { inputBindings: {}, stepConfigurations: {} } };
+  const flow = { schemaVersion: 3, name: "Flow", version: "v1", owner: "RD", description: "",
+    definition: { flowInputs: [], stepRefs: [], flowEdges: [] }, configuration: { inputBindings: {}, stepConfigurations: {} } } satisfies ProcessFlowCreate;
   it("uses one CRUD resource and carries revision for update and delete", async () => {
     const fetch = vi.fn().mockResolvedValue(Response.json({ ...flow, id: "f", revision: 1 })); vi.stubGlobal("fetch", fetch);
     await createProcessFlow(flow); await updateProcessFlow("f", { ...flow, revision: 4 }); await deleteProcessFlow({ id: "f", revision: 4 });

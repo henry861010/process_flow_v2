@@ -9,8 +9,15 @@ const props = { hasTarget: true,
   submitting: false, onReload: noop, onClose: noop, onSubmit: noop };
 it("allows saving incomplete recipes and updates only the current flow", () => {
   const html = renderToStaticMarkup(<SaveInformationDialog {...props} configurationIssues={["Missing recipe"]} />);
-  expect(html).toContain("Update flow"); expect(html).not.toContain("Save as new flow");
+  expect(html).toMatch(/<h2[^>]*>Update flow<\/h2>/);
+  expect(html).toMatch(/<button[^>]*>Update flow<\/button>/);
   expect(html).toContain("This flow can be saved"); expect(html).not.toContain("disabled=");
+});
+
+it("keeps the creation title and submit label for a new flow", () => {
+  const html = renderToStaticMarkup(<SaveInformationDialog {...props} hasTarget={false} />);
+  expect(html).toMatch(/<h2[^>]*>Save flow<\/h2>/);
+  expect(html).toMatch(/<button[^>]*>Create flow<\/button>/);
 });
 it("offers reload after a conflict without a save-as option", () => {
   const html = renderToStaticMarkup(<SaveInformationDialog {...props} conflict error="Revision conflict" />);

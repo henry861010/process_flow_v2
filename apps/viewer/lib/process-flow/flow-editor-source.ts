@@ -9,7 +9,6 @@ export function createFlowBranch(source: ProcessFlow, flows: ProcessFlow[]): Pro
     schemaVersion: 3,
     name,
     version: source.version,
-    owner: source.owner,
     description: source.description,
     definition: structuredClone(source.definition),
     configuration: structuredClone(source.configuration),

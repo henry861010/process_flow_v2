@@ -39,7 +39,7 @@ source_of_truth:
 | --- | --- | --- | --- |
 | `/` | Home ready | reset 後完整 bootstrap | flow cards、flow count 與 create routes |
 | `/flow-editor` | fresh flow draft | reset 後直接開 route，不選來源 | catalog/step palettes、空 graph與單一save command |
-| `/flow-editor?flowId=flow_inst_aaa_demo_hbm4_alpha` | saved Alpha flow | 由 Home 點 Alpha flow card | editable flow、Start from…、saved recipes/configuration 與 Save |
+| `/flow-editor?flowId=flow_inst_aaa_demo_hbm4_alpha` | saved Alpha flow | 由 Home 點 Alpha flow card | editable flow、saved recipes/configuration 與 Update flow… |
 | `/geometry-generator?generatorId=<id>` | generator defaults | 由Home或Management的generator command進入 | matching registry definition、preview與Save to DB |
 | `/management` | resource overview | reset 後完整 bootstrap | 四類count、tabs、process-step Edit modal |
 | `/cad-viewer` | demo workbench | 直接開 route，不 import file | demo model、Section XZ、Grid/Axes on、ISO |

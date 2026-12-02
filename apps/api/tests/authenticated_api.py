@@ -19,8 +19,8 @@ TEST_AUTHORIZATION = "Bearer synthetic-test-credential"
 SECOND_TEST_AUTHORIZATION = "Bearer synthetic-second-test-credential"
 
 _IDENTITIES = {
-    TEST_AUTHORIZATION: VerifiedIdentity("synthetic-test-issuer", "test-user"),
-    SECOND_TEST_AUTHORIZATION: VerifiedIdentity("synthetic-test-issuer", "second-test-user"),
+    TEST_AUTHORIZATION: VerifiedIdentity("synthetic-test-issuer", "test-user", preferred_username="alice"),
+    SECOND_TEST_AUTHORIZATION: VerifiedIdentity("synthetic-test-issuer", "second-test-user", preferred_username="bob"),
 }
 TEST_USER_ID = ApplicationIdentity.from_verified(_IDENTITIES[TEST_AUTHORIZATION]).user_id
 SECOND_TEST_USER_ID = ApplicationIdentity.from_verified(_IDENTITIES[SECOND_TEST_AUTHORIZATION]).user_id
@@ -37,6 +37,7 @@ def create_provider() -> SyntheticRequestProvider:
 
 def create_authenticated_app(**kwargs: Any):
     with patch.dict(os.environ, {
+        "PROCESS_FLOW_INITIAL_SUPER_MANAGER_ID": TEST_USER_ID,
         "PROCESS_FLOW_AUTH_MODE": "adapter",
         "PROCESS_FLOW_AUTH_FLOW": "request",
         "PROCESS_FLOW_AUTH_CALLBACK_METHOD": "GET",

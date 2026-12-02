@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import hashlib
 import re
+from base64 import urlsafe_b64encode
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import httpx
+import jwt
 import pytest
 from fastapi.testclient import TestClient
 
@@ -45,6 +48,10 @@ def _open_mock_login(client, provider, *, return_to: str = "/"):
     login = provider.get(start.headers["location"])
     assert login.status_code == 200
     assert login.headers["referrer-policy"] == "same-origin"
+    return _login_ticket(login)
+
+
+def _login_ticket(login):
     ticket = re.search(r'name="ticket" value="([^"]+)"', login.text)
     assert ticket is not None
     return ticket.group(1)
@@ -63,6 +70,48 @@ def _sign_in(client, provider, username: str, *, return_to: str = "/"):
     response = _submit_mock_login(provider, ticket, username, "process-flow-test")
     assert response.status_code == 303
     return response.headers["location"]
+
+
+def test_mock_id_token_includes_account_username(tmp_path):
+    client_id = "process-flow-local"
+    redirect_uri = LOCAL_API + "/api/auth/callback"
+    settings = {
+        "issuer": LOCAL_ISSUER, "client_id": client_id, "redirect_uri": redirect_uri,
+        "accounts_db": tmp_path / "accounts.db",
+    }
+
+    def signed_claims(provider, username, **fields):
+        verifier = "v" * 43
+        challenge = urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
+        login = provider.get("/authorize", params={
+            "client_id": client_id, "redirect_uri": redirect_uri, "response_type": "code", "scope": "openid profile",
+            "state": "test-state", "nonce": "test-nonce", "code_challenge": challenge, "code_challenge_method": "S256",
+        })
+        login.raise_for_status()
+        callback = _submit_mock_login(provider, _login_ticket(login), username, "process-flow-test", **fields)
+        assert callback.status_code == 303
+        code = parse_qs(urlsplit(callback.headers["location"]).query)["code"][0]
+        tokens = provider.post("/token", data={
+            "grant_type": "authorization_code", "client_id": client_id, "redirect_uri": redirect_uri,
+            "code": code, "code_verifier": verifier,
+        })
+        tokens.raise_for_status()
+        key = jwt.PyJWK.from_dict(provider.get("/jwks").json()["keys"][0]).key
+        return jwt.decode(tokens.json()["id_token"], key, algorithms=["RS256"], issuer=LOCAL_ISSUER, audience=client_id)
+
+    with TestClient(create_mock_oidc(**settings), base_url=LOCAL_ISSUER) as provider:
+        alice = signed_claims(provider, "Alice")
+        assert alice["preferred_username"] == "alice"
+        assert alice["sub"] == "synthetic-alice"
+        assert alice["name"] == "Alice (test account)"
+        registered = signed_claims(provider, "Viewer-Test", intent="register", display_name="Viewer Test")
+        assert registered["preferred_username"] == "viewer-test"
+        assert registered["name"] == "Viewer Test"
+
+    with TestClient(create_mock_oidc(**settings), base_url=LOCAL_ISSUER) as provider:
+        returning = signed_claims(provider, "viewer-test")
+        assert returning["preferred_username"] == registered["preferred_username"]
+        assert returning["sub"] == registered["sub"]
 
 
 def test_mock_oidc_login_is_browser_bound_and_sign_out_revokes_session(monkeypatch):
@@ -109,7 +158,8 @@ def test_mock_oidc_login_is_browser_bound_and_sign_out_revokes_session(monkeypat
         assert "HttpOnly" in session_header
         assert "SameSite=lax" in session_header
         alice = browser.get("/api/auth/me").json()
-        assert alice == {"userId": alice["userId"], "displayName": "Alice (test account)", "canSignOut": True}
+        assert alice == {"userId": alice["userId"], "displayName": "Alice (test account)", "preferredUsername": "alice",
+                         "isSuperManager": True, "canSignOut": True}
         assert alice["userId"].startswith("usr_")
         assert browser.get(callback, follow_redirects=False).status_code == 400
         bootstrap = browser.get("/api/bootstrap")
@@ -121,6 +171,17 @@ def test_mock_oidc_login_is_browser_bound_and_sign_out_revokes_session(monkeypat
         assert browser.post("/api/reset", headers={"Origin": "https://untrusted.example"}).status_code == 403
         assert browser.post("/api/wafer-arrangement/preview", headers={"Origin": LOCAL_VIEWER}).status_code == 422
         assert browser.post("/api/auth/logout").status_code == 403
+
+        members = browser.get("/api/super-managers?prefix=b").json()
+        bob_path = "/api/super-managers/" + members["candidates"][0]["userId"]
+        origin = {"Origin": LOCAL_VIEWER}
+        assert browser.put(bob_path, headers=origin).status_code == 204
+        assert other_browser.get(_sign_in(other_browser, provider, "bob"), follow_redirects=False).status_code == 303
+        assert other_browser.get("/api/auth/me").json()["isSuperManager"]
+        assert browser.delete(bob_path, headers=origin).status_code == 204
+        assert other_browser.post("/api/reset", headers=origin).status_code == 403
+        assert not other_browser.get("/api/auth/me").json()["isSuperManager"]
+        assert other_browser.post("/api/auth/logout", headers=origin).status_code == 204
 
         previous_cookie = browser.cookies["process-flow-session"]
         assert browser.post("/api/auth/logout", headers={"Origin": LOCAL_VIEWER}).status_code == 204
